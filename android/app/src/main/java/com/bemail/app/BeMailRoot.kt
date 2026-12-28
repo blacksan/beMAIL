@@ -25,20 +25,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import com.bemail.core.designsystem.component.EmptyState
 import com.bemail.core.designsystem.component.FloatingNavBar
@@ -82,6 +86,11 @@ private val tabItems = listOf(
     NavItem("More", BeIcons.More),
 )
 
+/** The tab a page was opened from: the last tab on the stack. */
+private fun tabOf(stack: List<NavKey>): Int = tabKeys.indexOf(stack.lastOrNull { it in tabKeys }).coerceAtLeast(0)
+
+private fun isTab(scene: Scene<NavKey>): Boolean = scene.entries.lastOrNull()?.contentKey in tabKeys.map { it.toString() }
+
 /** Width from which the list and the open message sit side by side. */
 private val TwoPaneWidth = 840.dp
 private val RailWidth = 600.dp
@@ -90,6 +99,8 @@ private val RailWidth = 600.dp
 fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)) {
     val backStack = rememberNavBackStack(*initial.toTypedArray())
     val snackbars = remember { SnackbarHostState() }
+    /** The tab the bar's selection moves from. */
+    var previousTab by rememberSaveable { mutableIntStateOf(tabOf(initial)) }
 
     fun push(key: NavKey) {
         if (backStack.lastOrNull() != key) backStack.add(key)
@@ -102,6 +113,7 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
     fun selectTab(index: Int) {
         val key = tabKeys[index]
         if (backStack.lastOrNull() == key) return
+        previousTab = tabOf(backStack)
         backStack.add(InboxKey)
         while (backStack.size > 1) backStack.removeAt(0)
         if (key != InboxKey) backStack.add(key)
@@ -119,43 +131,72 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val rail = maxWidth >= RailWidth
         val twoPane = maxWidth >= TwoPaneWidth
-        val tab = tabKeys.indexOf(backStack.lastOrNull())
-        val showNav = tab >= 0
-        val barSpace: Dp = if (showNav && !rail) FloatingNavBarSpace else 0.dp
+
+        // Part of the tab's page, so that it moves with the page.
+        val withBar: @Composable (Int, @Composable () -> Unit) -> Unit = { index, content ->
+            if (rail) {
+                content()
+            } else {
+                var selected by remember { mutableIntStateOf(previousTab) }
+                LaunchedEffect(index) {
+                    selected = index
+                    previousTab = index
+                }
+                Box(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalBottomBarSpace provides FloatingNavBarSpace, content = content)
+                    FloatingNavBar(tabItems, selected, ::selectTab, Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
 
         Row(Modifier.fillMaxSize()) {
-            if (showNav && rail) SideRail(tabItems, tab, ::selectTab)
+            if (rail) SideRail(tabItems, tabOf(backStack), ::selectTab)
             Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                CompositionLocalProvider(LocalBottomBarSpace provides barSpace) {
                     NavDisplay(
                         backStack = backStack,
+                        modifier = Modifier.fillMaxSize().clipToBounds().background(Color.Black),
                         onBack = { back() },
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator(),
+                            remember {
+                                NavEntryDecorator<NavKey> { entry ->
+                                    // Opaque, as pages lie on top of each other while they move.
+                                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { entry.Content() }
+                                }
+                            },
                         ),
+                        transitionSpec = openPage(::isTab),
+                        popTransitionSpec = closePage(::isTab),
+                        predictivePopTransitionSpec = swipePageAway(),
                         entryProvider = entryProvider {
                             entry<InboxKey> {
-                                ListAndDetail(container, twoPane, ::push) { selected, open ->
-                                    InboxScreen(
-                                        viewModel = listViewModel(container, MailboxQuery.AllInboxes),
-                                        onOpenMessage = open,
-                                        onCompose = { push(ComposeKey(ComposeMode.NEW)) },
-                                        selectedId = selected,
-                                    )
+                                withBar(0) {
+                                    ListAndDetail(container, twoPane, ::push) { selected, open ->
+                                        InboxScreen(
+                                            viewModel = listViewModel(container, MailboxQuery.AllInboxes),
+                                            onOpenMessage = open,
+                                            onCompose = { push(ComposeKey(ComposeMode.NEW)) },
+                                            selectedId = selected,
+                                        )
+                                    }
                                 }
                             }
                             entry<StarredKey> {
-                                ListAndDetail(container, twoPane, ::push) { selected, open ->
-                                    StarredScreen(listViewModel(container, MailboxQuery.Starred), open, selected)
+                                withBar(1) {
+                                    ListAndDetail(container, twoPane, ::push) { selected, open ->
+                                        StarredScreen(listViewModel(container, MailboxQuery.Starred), open, selected)
+                                    }
                                 }
                             }
                             entry<FoldersKey> {
-                                FoldersScreen(
-                                    viewModel = viewModel { FoldersViewModel(container.mail, container.drafts) },
-                                    onOpenFolder = { push(FolderKey(it.id, it.name)) },
-                                    onOpenDraft = { push(ComposeKey(ComposeMode.NEW, draftId = it.id)) },
-                                )
+                                withBar(2) {
+                                    FoldersScreen(
+                                        viewModel = viewModel { FoldersViewModel(container.mail, container.drafts) },
+                                        onOpenFolder = { push(FolderKey(it.id, it.name)) },
+                                        onOpenDraft = { push(ComposeKey(ComposeMode.NEW, draftId = it.id)) },
+                                    )
+                                }
                             }
                             entry<FolderKey> { key ->
                                 FolderScreen(
@@ -181,17 +222,19 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
                                 )
                             }
                             entry<AccountsKey> {
-                                AccountsScreen(
-                                    viewModel = viewModel { AccountsViewModel(container.mail, container.clock) },
-                                    onCheckMail = {
-                                        container.scope.launch {
-                                            container.mail.refresh()
-                                            container.messenger.show("Demo mail: there is no server to check")
-                                        }
-                                    },
-                                    onOpenAccount = { selectTab(tabKeys.indexOf(FoldersKey)) },
-                                    onAddAccount = { push(AddProviderKey) },
-                                )
+                                withBar(3) {
+                                    AccountsScreen(
+                                        viewModel = viewModel { AccountsViewModel(container.mail, container.clock) },
+                                        onCheckMail = {
+                                            container.scope.launch {
+                                                container.mail.refresh()
+                                                container.messenger.show("Demo mail: there is no server to check")
+                                            }
+                                        },
+                                        onOpenAccount = { selectTab(tabKeys.indexOf(FoldersKey)) },
+                                        onAddAccount = { push(AddProviderKey) },
+                                    )
+                                }
                             }
                             entry<AddProviderKey> {
                                 AddProviderScreen(::back, { push(SignInKey(it)) }, { push(AddAccountKey(it)) })
@@ -199,20 +242,18 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
                             entry<SignInKey> { key -> SignInScreen(key.kind, ::back) }
                             entry<AddAccountKey> { key -> AddAccountScreen(key.kind, ::back) }
                             entry<MoreKey> {
-                                MoreScreen(
-                                    viewModel = viewModel { SettingsViewModel(container.settings) },
-                                    version = BuildConfig.VERSION_NAME,
-                                    onLicences = { push(LicencesKey) },
-                                )
+                                withBar(4) {
+                                    MoreScreen(
+                                        viewModel = viewModel { SettingsViewModel(container.settings) },
+                                        version = BuildConfig.VERSION_NAME,
+                                        onLicences = { push(LicencesKey) },
+                                    )
+                                }
                             }
                             entry<LicencesKey> { LicencesScreen(::back) }
                         },
                     )
-                }
             }
-        }
-        if (showNav && !rail) {
-            FloatingNavBar(tabItems, tab, ::selectTab, Modifier.align(Alignment.BottomCenter))
         }
         SnackbarHost(
             snackbars,

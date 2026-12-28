@@ -19,7 +19,8 @@ beMAIL uses the EpubForge (Odin) design language: dark first, floating pill bars
 
 Behaviour agreed so far:
 
-- **Android:** the top bar slides away when scrolling down and returns when scrolling up (360 ms, `cubic-bezier(.2, .8, .2, 1)`, after 8 dp of travel; always shown at the top of a list; instant when reduced motion is on). The bottom bar stays. The compose screen keeps its top bar, because Send is on it.
+- **Android:** the top bar slides away when scrolling down and returns when scrolling up (360 ms, `cubic-bezier(.2, .8, .2, 1)`, after 8 dp of travel; always shown at the top of a list; instant when reduced motion is on). The bottom bar stays while scrolling. The compose screen keeps its top bar, because Send is on it.
+- **Android pages:** a new page slides in from the right over the old one, which drifts left and dims; back is the reverse and follows the finger (500 ms, same curve). Tabs fade.
 - **Desktop:** the message actions (reply, forward, archive, move, spam, delete) sit in a bar above the message. A quick reply bar sits under it for short plain-text answers; Reply opens the full editor with formatting and attachments.
 
 Files:
