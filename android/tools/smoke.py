@@ -92,6 +92,8 @@ def run():
     adb("shell", "settings", "put", "global", "animator_duration_scale", "1")
     expect("All inboxes")
     # A slow back swipe, caught before the finger lifts.
+    adb("shell", "cmd", "overlay", "enable", "com.android.internal.systemui.navbar.gestural")
+    time.sleep(5)
     tap("Venue photos for Saturday")
     time.sleep(2)
     width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
