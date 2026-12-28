@@ -5,30 +5,58 @@ import androidx.lifecycle.viewModelScope
 import com.bemail.core.data.MailRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.component.UiMessage
+import com.bemail.core.model.Account
+import com.bemail.core.model.Attachment
 import com.bemail.core.model.Folder
 import com.bemail.core.model.FolderRole
+import com.bemail.core.model.MailFailure
 import com.bemail.core.model.MailMessage
+import com.bemail.core.model.MessageSummary
 import com.bemail.core.ui.MessageRowModel
 import com.bemail.core.ui.listTime
 import com.bemail.core.ui.moveWithUndo
+import com.bemail.core.ui.reporting
 import java.time.Clock
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class MessageState(
+    val loading: Boolean = true,
+    /** Why the message could not be read; it can be tried again. */
+    val failure: String? = null,
+    /** It was deleted or moved away on the server. */
+    val gone: Boolean = false,
     val message: MailMessage? = null,
     val place: String = "",
     val time: String = "",
     val recipients: String = "",
+    /** The sanitised HTML body; null for a plain one. */
+    val html: RenderedMail? = null,
+    val showPictures: Boolean = false,
     val earlier: List<MessageRowModel> = emptyList(),
     val folders: List<Folder> = emptyList(),
+    val inTrash: Boolean = false,
+    val inSpam: Boolean = false,
+    val canReplyAll: Boolean = false,
+    /** The attachment being fetched. */
+    val busy: String? = null,
+    val confirmDelete: Boolean = false,
 )
 
-internal fun recipientsLine(message: MailMessage): String {
-    val others = message.to.size + message.cc.size - 1
-    val first = message.to.firstOrNull()?.name ?: return ""
-    val who = if (first == "You") "you" else first
+internal fun recipientsLine(message: MailMessage, ownEmail: String = ""): String {
+    val all = message.to + message.cc
+    val first = all.firstOrNull() ?: return ""
+    val others = all.size - 1
+    val who = if (first.name == "You" || first.email.equals(ownEmail, ignoreCase = true)) "you" else first.name.ifBlank { first.email }
     return when {
         others <= 0 -> "to $who"
         others == 1 -> "to $who and 1 other"
@@ -36,54 +64,190 @@ internal fun recipientsLine(message: MailMessage): String {
     }
 }
 
+/** What is read from the repository about the open message. */
+private data class Content(
+    val loading: Boolean = true,
+    val failure: String? = null,
+    val gone: Boolean = false,
+    val message: MailMessage? = null,
+    val folderId: String = "",
+    val conversation: List<MessageSummary> = emptyList(),
+    val html: RenderedMail? = null,
+    val showPictures: Boolean = false,
+    val busy: String? = null,
+    val confirmDelete: Boolean = false,
+)
+
 class MessageViewModel(
     private val id: String,
     private val repository: MailRepository,
     private val clock: Clock,
     private val messenger: Messenger,
+    /** Outlives the screen: actions finish and can be undone after it closes. */
+    private val scope: CoroutineScope,
+    private val renderer: HtmlRenderer? = null,
+    private val attachments: AttachmentHandler? = null,
+    private val renderOn: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
+    private val content = MutableStateFlow(Content())
+
+    val state = combine(content, repository.observeAccounts(), repository.observeFolders(), ::toState)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, MessageState())
+
     init {
-        repository.setRead(id, true)
+        load()
+        viewModelScope.launch { repository.observeChanges().drop(1).collect { update() } }
     }
 
-    val state = combine(
-        repository.observeMessage(id),
-        repository.observeConversation(id),
-        repository.observeAccounts(),
-        repository.observeFolders(),
-    ) { message, conversation, accounts, folders ->
-        if (message == null) return@combine MessageState()
+    private fun toState(c: Content, accounts: List<Account>, folders: List<Folder>): MessageState {
+        val message = c.message
+            ?: return MessageState(loading = c.loading, failure = c.failure, gone = c.gone)
         val summary = message.summary
-        val account = accounts.firstOrNull { it.id == summary.accountId }?.name.orEmpty()
-        val folder = folders.firstOrNull { it.id == summary.folderId }?.name.orEmpty()
-        MessageState(
+        val account = accounts.firstOrNull { it.id == summary.accountId }
+        val folder = folders.firstOrNull { it.id == c.folderId }
+        val others = (message.to + message.cc).count { !it.email.equals(account?.email, ignoreCase = true) }
+        return MessageState(
+            loading = false,
+            gone = c.gone,
             message = message,
-            place = "$account · $folder",
+            place = listOfNotNull(account?.name, folder?.name).joinToString(" · "),
             time = listTime(summary.sentAt, clock.instant(), clock.zone),
-            recipients = recipientsLine(message),
-            earlier = conversation.filter { it.sentAt < summary.sentAt }.map {
+            recipients = recipientsLine(message, account?.email.orEmpty()),
+            html = c.html,
+            showPictures = c.showPictures,
+            earlier = c.conversation.filter { it.id != id && it.sentAt < summary.sentAt }.map {
                 MessageRowModel(
                     it.id, it.from, it.subject, it.preview, listTime(it.sentAt, clock.instant(), clock.zone),
                     it.unread, it.starred, it.hasAttachments,
                 )
             },
-            folders = folders.filter { it.accountId == summary.accountId && it.id != summary.folderId },
+            folders = folders.filter { it.accountId == summary.accountId && it.id != c.folderId && it.role != FolderRole.DRAFTS },
+            inTrash = folder?.role == FolderRole.TRASH,
+            inSpam = folder?.role == FolderRole.SPAM,
+            canReplyAll = others > 1,
+            busy = c.busy,
+            confirmDelete = c.confirmDelete,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MessageState())
+    }
+
+    fun load() {
+        content.value = Content()
+        viewModelScope.launch {
+            try {
+                val message = repository.message(id)
+                if (message == null) {
+                    content.value = Content(loading = false, gone = true)
+                    return@launch
+                }
+                content.value = Content(
+                    loading = false,
+                    message = message,
+                    folderId = repository.folderOf(id).orEmpty(),
+                    conversation = repository.conversation(id),
+                    html = render(message, allowRemote = false),
+                )
+                if (message.summary.unread) repository.setRead(id, true)
+            } catch (e: MailFailure) {
+                content.update { it.copy(loading = false, failure = if (it.message == null) e.message else null) }
+                if (content.value.message != null) messenger.show(e.message)
+            }
+        }
+    }
+
+    private suspend fun render(message: MailMessage, allowRemote: Boolean): RenderedMail? {
+        val html = message.bodyHtml ?: return null
+        val renderer = renderer ?: return null
+        return withContext(renderOn) { renderer.render(html, allowRemote) }
+    }
+
+    /** Takes in changes to the flags and the folder, keeping the body on screen. */
+    private suspend fun update() {
+        val old = content.value.message ?: return
+        try {
+            val summary = repository.rows(listOf(id)).firstOrNull()
+            if (summary == null) {
+                content.update { it.copy(gone = true) }
+                return
+            }
+            val folderId = repository.folderOf(id).orEmpty()
+            val conversation = repository.conversation(id)
+            content.update { it.copy(message = old.copy(summary = summary), folderId = folderId, conversation = conversation) }
+        } catch (e: MailFailure) {
+            messenger.show(e.message)
+        }
+    }
+
+    fun showPictures() {
+        val message = content.value.message ?: return
+        viewModelScope.launch {
+            val html = render(message, allowRemote = true)
+            content.update { it.copy(html = html, showPictures = true) }
+        }
+    }
 
     fun toggleStar() {
-        val starred = state.value.message?.summary?.starred ?: return
-        repository.setStarred(id, !starred)
+        val starred = content.value.message?.summary?.starred ?: return
+        scope.reporting(messenger) { repository.setStarred(id, !starred) }
     }
 
-    fun archive() = repository.moveWithUndo(messenger, id, FolderRole.ARCHIVE)
+    fun markUnread() = scope.reporting(messenger) { repository.setRead(id, false) }
 
-    fun delete() = repository.moveWithUndo(messenger, id, FolderRole.TRASH)
+    fun archive() = repository.moveWithUndo(scope, messenger, id, FolderRole.ARCHIVE)
+
+    fun spam(inSpam: Boolean) =
+        repository.moveWithUndo(scope, messenger, id, if (inSpam) FolderRole.INBOX else FolderRole.SPAM)
+
+    /** True if the message went to the trash; from the trash it first asks. */
+    fun delete(): Boolean {
+        if (state.value.inTrash) {
+            content.update { it.copy(confirmDelete = true) }
+            return false
+        }
+        repository.moveWithUndo(scope, messenger, id, FolderRole.TRASH)
+        return true
+    }
+
+    /** True if it is being deleted for good. */
+    fun confirmDelete(yes: Boolean): Boolean {
+        content.update { it.copy(confirmDelete = false) }
+        if (yes) scope.reporting(messenger) { repository.deleteForever(id) }
+        return yes
+    }
 
     fun moveTo(folder: Folder) {
-        val undo = repository.moveToFolder(id, folder.id) ?: return
-        messenger.show(UiMessage("Moved to ${folder.name}", "Undo", millis = 6_000) { repository.undo(undo) })
+        scope.reporting(messenger) {
+            val undo = repository.moveToFolder(id, folder.id) ?: return@reporting
+            messenger.show(
+                UiMessage("Moved to ${folder.name}", "Undo", millis = 6_000) {
+                    scope.reporting(messenger) { repository.undo(undo) }
+                },
+            )
+        }
     }
 
-    fun download() = messenger.show("Demo attachment: there is no file to download")
+    fun open(attachment: Attachment) = withAttachment(attachment) { it.open(id, attachment) }
+
+    fun save(attachment: Attachment, destination: String) = withAttachment(attachment) {
+        it.save(id, attachment, destination)
+        messenger.show("Saved ${attachment.name}")
+    }
+
+    private fun withAttachment(attachment: Attachment, work: suspend (AttachmentHandler) -> Unit) {
+        val handler = attachments
+        if (handler == null || repository.isDemo) {
+            messenger.show("Demo attachment: there is no file")
+            return
+        }
+        if (content.value.busy != null) return
+        content.update { it.copy(busy = attachment.id) }
+        viewModelScope.launch {
+            try {
+                work(handler)
+            } catch (e: MailFailure) {
+                messenger.show(e.message)
+            } finally {
+                content.update { it.copy(busy = null) }
+            }
+        }
+    }
 }

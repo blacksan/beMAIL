@@ -7,10 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
@@ -42,18 +43,34 @@ internal class RowActions(
     val delete: (String) -> Unit,
 )
 
-/** Each section is one card, built from lazy rows. */
-internal fun LazyListScope.mailSections(sections: List<Section>, selectedId: String?, actions: RowActions) {
-    sections.forEach { section ->
-        item(key = "label-${section.title}", contentType = "label") { SectionLabel(section.title) }
-        itemsIndexed(section.rows, key = { _, row -> row.id }, contentType = { _, _ -> "message" }) { i, row ->
-            val first = i == 0
-            val last = i == section.rows.lastIndex
-            Column(Modifier.padding(horizontal = 16.dp).cardSlice(first, last)) {
-                if (first) Spacer(Modifier.height(4.dp)) else RowDivider()
-                SwipeRow(row, row.id == selectedId, actions)
-                if (last) Spacer(Modifier.height(4.dp))
-            }
+/**
+ * Today and Earlier, each one card built from lazy rows. The list holds every id, but a row is only filled in once it
+ * has been read, which is as it comes near the screen.
+ */
+internal fun LazyListScope.mailSections(state: MailListState, selectedId: String?, actions: RowActions) {
+    section("Today", 0, state.today, state, selectedId, actions)
+    section("Earlier", state.today, state.ids.size, state, selectedId, actions)
+}
+
+private fun LazyListScope.section(
+    title: String,
+    from: Int,
+    to: Int,
+    state: MailListState,
+    selectedId: String?,
+    actions: RowActions,
+) {
+    if (to <= from) return
+    item(key = "label-$title", contentType = "label") { SectionLabel(title) }
+    items(count = to - from, key = { state.ids[from + it] }, contentType = { "message" }) { i ->
+        val id = state.ids[from + i]
+        val first = i == 0
+        val last = i == to - from - 1
+        Column(Modifier.padding(horizontal = 16.dp).cardSlice(first, last)) {
+            if (first) Spacer(Modifier.height(4.dp)) else RowDivider()
+            val row = state.rows[id]
+            if (row == null) Box(Modifier.fillMaxWidth().heightIn(min = 76.dp)) else SwipeRow(row, row.id == selectedId, actions)
+            if (last) Spacer(Modifier.height(4.dp))
         }
     }
 }

@@ -1,0 +1,197 @@
+//! HTML mail: sanitising and the content security policy.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use ammonia::{Builder, UrlRelative};
+
+use crate::RenderedHtml;
+
+fn csp(allow_remote: bool) -> String {
+    let images = if allow_remote {
+        "data: cid: https:"
+    } else {
+        "data: cid:"
+    };
+    format!("default-src 'none'; img-src {images}; style-src 'unsafe-inline'")
+}
+
+/// True for CSS that can fetch something (or hides what it is with escapes).
+fn css_can_fetch(style: &str) -> bool {
+    let style = style.to_ascii_lowercase();
+    let without_data = style.replace("url(data:", "").replace("url('data:", "");
+    without_data.contains("url(") || style.contains("image-set") || style.contains('\\')
+}
+
+/// Ties the returned value's lifetime to the input, which closures cannot say.
+fn attribute_rule<F>(rule: F) -> F
+where
+    F: for<'u> Fn(&str, &str, &'u str) -> Option<Cow<'u, str>> + Send + Sync + 'static,
+{
+    rule
+}
+
+/// Removes everything active, and remote content unless `allow_remote`.
+fn sanitise(html: &str, allow_remote: bool) -> (String, bool) {
+    let blocked = Arc::new(AtomicBool::new(false));
+    let seen = blocked.clone();
+    let filter = attribute_rule(move |element, attribute, value| {
+        let lower = value.trim().to_ascii_lowercase();
+        match attribute {
+            "style" if !allow_remote && css_can_fetch(value) => {
+                seen.store(true, Ordering::Relaxed);
+                return None;
+            }
+            "src" => {
+                let inline = lower.starts_with("data:image/") || lower.starts_with("cid:");
+                let https = lower.starts_with("https:");
+                if element != "img" || !(inline || (https && allow_remote)) {
+                    seen.fetch_or(!inline, Ordering::Relaxed);
+                    return None;
+                }
+            }
+            "href" if lower.starts_with("data:") || lower.starts_with("cid:") => return None,
+            _ => {}
+        }
+        Some(Cow::Borrowed(value))
+    });
+
+    let mut tag_attributes: HashMap<&str, HashSet<&str>> = HashMap::new();
+    let table = [
+        "width",
+        "height",
+        "cellpadding",
+        "cellspacing",
+        "border",
+        "bgcolor",
+        "align",
+        "valign",
+        "colspan",
+        "rowspan",
+    ];
+    for tag in ["table", "tbody", "thead", "tr", "td", "th"] {
+        tag_attributes.insert(tag, table.into_iter().collect());
+    }
+    tag_attributes.insert("img", ["src", "alt", "width", "height"].into());
+    tag_attributes.insert("a", ["href"].into());
+    tag_attributes.insert("font", ["color", "size", "face"].into());
+
+    let mut builder = Builder::default();
+    builder
+        .add_tags(["font", "center"])
+        .add_generic_attributes(["style", "align"])
+        .tag_attributes(tag_attributes)
+        .url_schemes(["http", "https", "mailto", "data", "cid"].into())
+        // Relative and protocol-relative URLs have no meaning in mail.
+        .url_relative(UrlRelative::Deny)
+        .attribute_filter(filter);
+    // `url_relative(Deny)` drops relative sources before the filter sees them.
+    if !allow_remote && (html.contains("src=\"//") || html.contains("src='//")) {
+        blocked.store(true, Ordering::Relaxed);
+    }
+    let clean = builder.clean(html).to_string();
+    (clean, blocked.load(Ordering::Relaxed))
+}
+
+fn document(body: &str, allow_remote: bool) -> String {
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"{}\">\
+         <meta name=\"referrer\" content=\"no-referrer\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <style>html{{background:#fff;color:#1b1b1f;font:16px/1.5 sans-serif;overflow-wrap:break-word}}\
+         body{{margin:12px}}img{{max-width:100%;height:auto}}pre{{white-space:pre-wrap}}</style>\
+         </head><body>{body}</body></html>",
+        csp(allow_remote),
+    )
+}
+
+pub fn render(html: &str, allow_remote: bool) -> RenderedHtml {
+    let (body, blocked_remote) = sanitise(html, allow_remote);
+    RenderedHtml {
+        document: document(&body, allow_remote),
+        blocked_remote,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clean(html: &str) -> String {
+        sanitise(html, false).0
+    }
+
+    #[test]
+    fn strips_scripts_and_handlers() {
+        let out = clean(
+            "<p onclick=\"a()\">hi</p><script>alert(1)</script><img src=\"data:image/png;base64,AA\" onerror=\"x()\">",
+        );
+        assert!(out.contains("<p>hi</p>"));
+        for bad in ["script", "alert", "onclick", "onerror"] {
+            assert!(!out.contains(bad), "{bad} in {out}");
+        }
+    }
+
+    #[test]
+    fn strips_frames_forms_and_refresh() {
+        let out = clean(
+            "<iframe src=\"https://e.test/f\"></iframe><form action=\"https://e.test\"><input name=p><button>Go</button></form>\
+             <meta http-equiv=\"refresh\" content=\"0;url=https://e.test\"><object data=x></object><base href=\"https://e.test\"><link rel=preload href=\"https://e.test/a\">",
+        );
+        for bad in [
+            "<iframe", "<form", "<input", "<button", "<meta", "<object", "<base", "<link", "e.test",
+        ] {
+            assert!(!out.contains(bad), "{bad} in {out}");
+        }
+    }
+
+    #[test]
+    fn strips_script_urls() {
+        let out = clean(
+            "<a href=\"javascript:alert(1)\">a</a><a href=\" JaVaScRiPt:alert(1)\">b</a><a href=\"data:text/html,x\">c</a><a href=\"https://example.com\">d</a>",
+        );
+        assert!(!out.to_lowercase().contains("javascript"));
+        assert!(!out.contains("data:text"));
+        assert!(out.contains("https://example.com"));
+    }
+
+    #[test]
+    fn keeps_inline_styles_and_embedded_images() {
+        let html = "<table width=\"600\" bgcolor=\"#fff\"><tr><td style=\"color:#333;padding:4px\"><img src=\"data:image/png;base64,AAAA\"></td></tr></table>";
+        let (out, blocked) = sanitise(html, false);
+        assert!(!blocked);
+        for good in ["width=\"600\"", "bgcolor", "padding:4px", "data:image/png"] {
+            assert!(out.contains(good), "{good} missing from {out}");
+        }
+    }
+
+    #[test]
+    fn remote_images_are_blocked_until_allowed() {
+        let html = "<img src=\"https://example.com/a.png\"><div style=\"background:url(https://example.com/b.png)\">x</div>";
+        let (out, blocked) = sanitise(html, false);
+        assert!(blocked);
+        assert!(!out.contains("example.com"), "{out}");
+        let (out, blocked) = sanitise(html, true);
+        assert!(!blocked);
+        assert!(out.contains("a.png") && out.contains("b.png"));
+        // Plain http stays blocked even after "Show".
+        assert!(
+            !sanitise("<img src=\"http://example.com/a.png\">", true)
+                .0
+                .contains("a.png")
+        );
+    }
+
+    #[test]
+    fn csp_blocks_everything_by_default() {
+        assert_eq!(
+            csp(false),
+            "default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'"
+        );
+        assert!(render("<p>x</p>", false).document.contains(&csp(false)));
+        assert!(csp(true).contains("img-src data: cid: https:"));
+    }
+}

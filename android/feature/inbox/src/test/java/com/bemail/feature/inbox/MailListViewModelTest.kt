@@ -2,14 +2,21 @@ package com.bemail.feature.inbox
 
 import com.bemail.core.data.DemoMailRepository
 import com.bemail.core.data.InMemoryDraftRepository
+import com.bemail.core.data.MailRepository
 import com.bemail.core.designsystem.component.Messenger
+import com.bemail.core.designsystem.component.fittingChips
+import com.bemail.core.model.MailList
+import com.bemail.core.model.MailQuery
 import com.bemail.core.model.MailboxQuery
+import com.bemail.core.model.MessageSummary
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -18,8 +25,22 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+
+/** A large mailbox that records which rows were asked for. */
+private class Large(private val demo: MailRepository) : MailRepository by demo {
+    val asked = mutableListOf<List<String>>()
+
+    override fun observeList(query: MailQuery, todayFrom: Instant): Flow<MailList> =
+        flowOf(MailList(List(100_000) { it.toString() }, today = 3))
+
+    override suspend fun rows(ids: List<String>): List<MessageSummary> {
+        asked += ids.toList()
+        return emptyList()
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MailListViewModelTest {
@@ -32,38 +53,59 @@ class MailListViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(): MailListViewModel {
-        val repository = DemoMailRepository(clock, backgroundScope, InMemoryDraftRepository())
-        val vm = MailListViewModel(MailboxQuery.AllInboxes, repository, clock, Messenger())
+    private fun TestScope.demo() = DemoMailRepository(clock, backgroundScope, InMemoryDraftRepository())
+
+    private fun TestScope.viewModel(repository: MailRepository = demo()): MailListViewModel {
+        val vm = MailListViewModel(MailboxQuery.AllInboxes, repository, clock, Messenger(), backgroundScope)
         backgroundScope.launch { vm.state.collect() }
         return vm
     }
 
-    private fun MailListViewModel.ids() = state.value.sections.flatMap { it.rows }.map { it.id }
-
     @Test
     fun sectionsAndSubtitle() = runTest(dispatcher) {
-        val vm = viewModel()
-        assertEquals("4 accounts · 2 unread", vm.state.value.subtitle)
-        assertEquals(listOf("Today", "Earlier"), vm.state.value.sections.map { it.title })
-        assertEquals(listOf("m1", "m2", "m3", "m4"), vm.state.value.sections.first().rows.map { it.id })
+        val state = viewModel().state.value
+        assertEquals("4 accounts · 2 unread", state.subtitle)
+        assertEquals(listOf("m1", "m2", "m3", "m4"), state.ids.take(state.today))
+        assertTrue(state.ids.size > state.today)
+        assertEquals("Achieng Otieno", state.rows.getValue("m1").from.name)
     }
 
     @Test
     fun filtersAndSearch() = runTest(dispatcher) {
         val vm = viewModel()
-        vm.setFilter(InboxFilter.UNREAD)
-        assertEquals(listOf("m1", "m2"), vm.ids())
-        vm.setFilter(InboxFilter.ALL)
+        vm.setFilter(FILTER_UNREAD)
+        assertEquals(listOf("m1", "m2"), vm.state.value.ids)
+        vm.setFilter(accountFilter("work"))
+        assertTrue(vm.state.value.ids.all { vm.state.value.rows[it] != null || it.isNotEmpty() })
+        vm.setFilter(FILTER_ALL)
         vm.setSearching(true)
         vm.setQuery("choir")
-        assertEquals(listOf("m7"), vm.ids())
+        assertEquals(listOf("m7"), vm.state.value.ids)
     }
 
     @Test
     fun archiveRemovesFromTheList() = runTest(dispatcher) {
         val vm = viewModel()
         vm.archive("m1")
-        assertEquals("m2", vm.ids().first())
+        assertEquals("m2", vm.state.value.ids.first())
+    }
+
+    @Test
+    fun onlyTheRowsNearTheScreenAreRead() = runTest(dispatcher) {
+        val repository = Large(demo())
+        val vm = viewModel(repository)
+        assertEquals(100_000, vm.state.value.ids.size)
+        vm.onVisible(5_000, 5_012)
+        assertTrue(repository.asked.all { it.size <= 140 })
+        assertEquals("4960", repository.asked.last().first())
+        assertEquals("5052", repository.asked.last().last())
+    }
+
+    @Test
+    fun chipsThatDoNotFitGoIntoMore() {
+        assertEquals(listOf(0, 1, 2), fittingChips(listOf(50, 50, 50), 0, 60, 8, 200))
+        assertEquals(listOf(0, 1), fittingChips(listOf(50, 50, 50, 50), 0, 60, 8, 200))
+        // The selected chip is always on the row.
+        assertEquals(listOf(0, 3), fittingChips(listOf(50, 50, 50, 50), 3, 60, 8, 200))
     }
 }

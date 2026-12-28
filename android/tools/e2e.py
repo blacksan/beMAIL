@@ -1,0 +1,367 @@
+"""The app against real mail servers, in an emulator: python3 e2e.py APK CERTS OUTDIR
+
+APK is the e2e build (the release build plus trust in the test authority in CERTS). Needs a running device on adb and
+Dovecot 2.3 on this computer. The test passwords are made up for each run, and the whole log of the device is searched
+for them at the end.
+"""
+import base64
+import email
+import pathlib
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+import xml.etree.ElementTree as ET
+from email.message import EmailMessage
+from email.utils import formatdate
+
+import mail_servers as servers_module
+
+APP = "com.bemail.app"
+HOST = "10.0.2.2"
+ALICE, BOB, CAROL = "alice@mail.test", "bob@mail.test", "carol@mail.test"
+
+apk, certs, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+out.mkdir(exist_ok=True)
+PASSWORD = "Tk9x" + secrets.token_hex(9)
+WRONG = "Wr0ng" + secrets.token_hex(9)
+
+
+def adb(*args, binary=False, check=True):
+    result = subprocess.run(["adb", *args], check=check, capture_output=True, timeout=180)
+    return result.stdout if binary else result.stdout.decode(errors="replace")
+
+
+def shell(command, check=True):
+    return adb("shell", command, check=check)
+
+
+def step(name):
+    print(f"--- {name}", flush=True)
+
+
+def shot(name):
+    (out / f"e2e_{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+
+
+def nodes():
+    for _ in range(8):
+        shell("uiautomator dump /sdcard/ui.xml", check=False)
+        xml = adb("exec-out", "cat", "/sdcard/ui.xml", check=False)
+        if xml.startswith("<?xml"):
+            return list(ET.fromstring(xml.encode()).iter("node"))
+        time.sleep(2)
+    raise AssertionError("no UI dump")
+
+
+def matches(node, label, exact):
+    values = (node.get("text") or "", node.get("content-desc") or "")
+    return any(v == label if exact else label in v for v in values)
+
+
+def find(label, exact=False):
+    return [n for n in nodes() if matches(n, label, exact)]
+
+
+def expect(label, exact=False, seconds=60):
+    end = time.time() + seconds
+    while True:
+        found = find(label, exact)
+        if found:
+            return found
+        if time.time() > end:
+            raise AssertionError(f"'{label}' is not on screen")
+        time.sleep(2)
+
+
+def centre(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def tap_node(node, pause=2):
+    x, y = centre(node)
+    shell(f"input tap {x} {y}")
+    time.sleep(pause)
+
+
+def tap(label, exact=False, index=0, pause=2):
+    tap_node(expect(label, exact)[index], pause)
+
+
+def swipe_up():
+    shell("input swipe 540 1500 540 900 300")
+    time.sleep(1)
+
+
+def scroll_to(label, exact=False):
+    for _ in range(8):
+        found = find(label, exact)
+        if found:
+            return found
+        swipe_up()
+    raise AssertionError(f"'{label}' was not found by scrolling")
+
+
+def hide_keyboard():
+    if "mInputShown=true" in shell("dumpsys input_method"):
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+
+
+def fill(label, value, index=0, exact=True):
+    """Replaces what a field holds. The value must be free of characters the device's shell would read."""
+    hide_keyboard()
+    node = scroll_to(label, exact)[index]
+    tap_node(node, 1)
+    shell("input keyevent KEYCODE_MOVE_END " + " ".join(["KEYCODE_DEL"] * 40))
+    shell(f"input text '{value}'")
+    time.sleep(1)
+    hide_keyboard()
+
+
+def until(what, test, seconds=90):
+    end = time.time() + seconds
+    while not test():
+        if time.time() > end:
+            raise AssertionError(what)
+        time.sleep(2)
+
+
+def mail(subject, to, text, html=None, attachment=None, minutes_ago=0):
+    message = EmailMessage()
+    message["From"] = f"Carol Example <{CAROL}>"
+    message["To"] = to
+    message["Subject"] = subject
+    message["Date"] = formatdate(time.time() - 60 * minutes_ago, localtime=False)
+    message["Message-ID"] = f"<{secrets.token_hex(8)}@mail.test>"
+    message.set_content(text)
+    if html:
+        message.add_alternative(html, subtype="html")
+    if attachment:
+        message.add_attachment(attachment.encode(), maintype="text", subtype="plain", filename="notes.txt")
+    return message.as_bytes()
+
+
+def account_form(address, password, incoming_port, outgoing_port=servers_module.SMTPS, incoming="Incoming (IMAP)"):
+    fill("Email address", address)
+    fill("Password", password)
+    fill(incoming, HOST)
+    fill("Port", str(incoming_port), index=0)
+    fill("Outgoing (SMTP)", HOST)
+    scroll_to("Outgoing (SMTP)")
+    ports = find("Port", exact=True)
+    fill("Port", str(outgoing_port), index=len(ports) - 1)
+    tap("Test and connect", pause=3)
+
+
+def open_message(subject):
+    tap(subject, pause=3)
+
+
+def back():
+    tap("Back", exact=True)
+
+
+def tab(name):
+    # The bar is at the bottom: the last of that name.
+    tap(name, exact=True, index=-1)
+
+
+def run(servers):
+    dovecot, smtp = servers.dovecot, servers.smtp
+    dovecot.deliver(ALICE, mail("Archive me e2e", ALICE, "File this away.", minutes_ago=40))
+    dovecot.deliver(ALICE, mail("Attachment e2e", ALICE, "A file for you.", attachment="attached notes", minutes_ago=30))
+    dovecot.deliver(ALICE, mail(
+        "Newsletter e2e", ALICE, "Plain version",
+        html="<html><body><h1>HTMLMARKER heading</h1><script>document.title='x'</script>"
+             "<img src='https://tracker.invalid/pixel.png' width='10' height='10'><p>Rich body</p></body></html>",
+        minutes_ago=20))
+    dovecot.deliver(ALICE, mail("Plain hello e2e", ALICE, "Hello Alice, this is plain text PLAINMARKER.", minutes_ago=10))
+    dovecot.deliver(BOB, mail("Pop hello e2e", BOB, "Hello Bob over POP3.", minutes_ago=5))
+
+    step("add an IMAP account")
+    adb("install", apk)
+    shell("logcat -G 16M", check=False)
+    adb("logcat", "-c")
+    shell(f"am start -W -n {APP}/.MainActivity")
+    expect("Welcome to beMAIL")
+    shot("welcome")
+    tap("Add account", exact=True)
+    expect("Where is your mail?")
+    scroll_to("Other, IMAP")
+    tap("Other, IMAP")
+    expect("Email address")
+    account_form(ALICE, PASSWORD, servers_module.IMAPS)
+    expect("Allow", exact=True, seconds=120)
+    shot("notification_permission")
+    tap("Allow", exact=True)
+
+    step("see the mail")
+    expect("Plain hello e2e", seconds=90)
+    shot("inbox")
+
+    step("plain and HTML mail")
+    open_message("Plain hello e2e")
+    expect("PLAINMARKER")
+    shot("plain_message")
+    until("the message was not marked read on the server",
+          lambda: any("S" in n.partition(":2,")[2] for n in dovecot.find(ALICE, "INBOX", "PLAINMARKER")))
+    back()
+    open_message("Newsletter e2e")
+    expect("Pictures from the internet are not loaded")
+    expect("HTMLMARKER")
+    shot("html_message")
+    back()
+    open_message("Attachment e2e")
+    expect("notes.txt")
+    shot("attachment")
+    back()
+
+    step("reply")
+    open_message("Plain hello e2e")
+    tap("Reply", exact=True, pause=3)
+    expect("Subject")
+    fill("Message", "REPLYMARKER42")
+    shot("compose")
+    tap("Send", exact=True)
+    until("the reply never reached the SMTP server", lambda: any(b"REPLYMARKER42" in m[2] for m in smtp.messages))
+    sender, recipients, raw = next(m for m in smtp.messages if b"REPLYMARKER42" in m[2])
+    assert any(CAROL in r for r in recipients), recipients
+    assert email.message_from_bytes(raw)["Subject"] == "Re: Plain hello e2e"
+    until("the reply was not filed in Sent", lambda: dovecot.find(ALICE, "Sent", "REPLYMARKER42"))
+    time.sleep(3)
+    back()
+
+    step("archive")
+    open_message("Archive me e2e")
+    tap("Archive", exact=True)
+    until("not archived on the server", lambda: dovecot.find(ALICE, "Archive", "File this away."))
+    until("still in the inbox on the server", lambda: not dovecot.find(ALICE, "INBOX", "File this away."))
+
+    step("a change made offline reaches the server later")
+    open_message("Plain hello e2e")
+    shell("cmd connectivity airplane-mode enable")
+    time.sleep(8)
+    tap("Star", exact=True)
+    expect("Remove star", exact=True)
+    time.sleep(5)
+    assert not any("F" in n.partition(":2,")[2] for n in dovecot.find(ALICE, "INBOX", "PLAINMARKER"))
+    shot("offline")
+    back()
+    shell("cmd connectivity airplane-mode disable")
+    until("the star never reached the server",
+          lambda: any("F" in n.partition(":2,")[2] for n in dovecot.find(ALICE, "INBOX", "PLAINMARKER")), seconds=180)
+
+    step("notification from the background check")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(8)
+    dovecot.deliver(ALICE, mail("Notify e2e", ALICE, "Wake up."))
+    shell(f"am broadcast -n {APP}/.CheckNow")
+    until("no notification", lambda: "Notify e2e" in shell("dumpsys notification --noredact"), seconds=120)
+    shell("cmd statusbar expand-notifications")
+    time.sleep(3)
+    shot("notification")
+    shell("cmd statusbar collapse")
+
+    step("kill and restart keeps everything")
+    shell(f"am force-stop {APP}")
+    time.sleep(2)
+    shell(f"am start -W -n {APP}/.MainActivity")
+    expect("Plain hello e2e")
+    expect("Notify e2e")
+    shot("restarted")
+
+    step("wrong password")
+    tab("Accounts")
+    expect("Mail on this phone")
+    shot("accounts")
+    tap("Add account")
+    scroll_to("Other, IMAP")
+    tap("Other, IMAP")
+    account_form(CAROL, WRONG, servers_module.IMAPS)
+    expect("did not accept")
+    shot("wrong_password")
+
+    step("untrusted certificate")
+    for _ in range(4):
+        shell("input swipe 540 700 540 1600 200")
+    time.sleep(1)
+    scroll_to("Incoming (IMAP)", exact=True)
+    fill("Port", str(servers_module.UNTRUSTED), index=0)
+    tap("Test and connect", pause=3)
+    expect("secure connection")
+    shot("untrusted_certificate")
+    hide_keyboard()
+    back()
+
+    step("add a POP3 account")
+    expect("Where is your mail?")
+    scroll_to("Other, POP3")
+    tap("Other, POP3")
+    account_form(BOB, PASSWORD, servers_module.POP3S, incoming="Incoming (POP3)")
+    expect("Your accounts", seconds=90)
+    shot("two_accounts")
+    tab("Inbox")
+    expect("Pop hello e2e", seconds=90)
+    shot("inbox_two_accounts")
+    open_message("Pop hello e2e")
+    expect("Hello Bob over POP3.")
+    back()
+    assert dovecot.find(BOB, "INBOX", "Hello Bob over POP3."), "POP3 mail was removed from the server"
+
+
+def secrets_must_not_show():
+    step("search the log and the app's files for the passwords")
+    needles = []
+    for password, user in ((PASSWORD, ALICE), (PASSWORD, BOB), (WRONG, CAROL)):
+        needles += [password.encode(), base64.b64encode(password.encode()),
+                    base64.b64encode(f"\0{user}\0{password}".encode())]
+    log = adb("logcat", "-d", "-b", "all", binary=True)
+    (out / "logcat.txt").write_bytes(log)
+    assert len(log) > 10_000 and APP.encode() in log, "the log was not captured"
+    assert not any(n in log for n in needles), "a password is in the device log"
+    adb("root", check=False)
+    time.sleep(5)
+    adb("wait-for-device")
+    # The device's own shell expands the folder; grep reads the passwords from its input, never a command line.
+    found = subprocess.run(
+        ["adb", "shell", f"grep -rlF -f - /data/data/{APP}; echo status:$?"],
+        input=(PASSWORD + "\n" + WRONG + "\n").encode(), capture_output=True, timeout=180).stdout.decode()
+    assert "status:1" in found, f"a password is stored in clear, or the files could not be read: {found}"
+    assert shell(f"ls /data/data/{APP}/no_backup/secrets").strip(), "no encrypted password file"
+
+
+def main():
+    with tempfile.TemporaryDirectory() as temp:
+        pathlib.Path(temp).chmod(0o755)
+        servers = servers_module.Servers(temp, certs, {ALICE: PASSWORD, BOB: PASSWORD})
+        try:
+            run(servers)
+            secrets_must_not_show()
+            crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
+            assert "FATAL EXCEPTION" not in crash, "the app crashed"
+            print("All steps passed")
+        except BaseException as error:
+            try:
+                shot("failure")
+                screen = " | ".join(
+                    v for n in nodes() for v in (n.get("text"), n.get("content-desc")) if v)[:1500]
+            except Exception:
+                screen = "(no screen)"
+            log = adb("logcat", "-d", "-s", "AndroidRuntime:E", "BeMail:*", check=False)[-2500:]
+            server_log = (pathlib.Path(temp) / "dovecot" / "dovecot.log").read_text(errors="replace")[-1200:]
+            text = f"{error}\n{traceback.format_exc()[-900:]}\nSCREEN: {screen}\n{log}\n{server_log}"
+            for value in (PASSWORD, WRONG):
+                text = text.replace(value, "<password>")
+            text = text.replace("%", "%25").replace("\n", "%0A")
+            print(f"::error title=Emulator test::{text}", flush=True)
+            raise
+        finally:
+            servers.stop()
+
+
+main()

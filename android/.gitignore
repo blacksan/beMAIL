@@ -4,3 +4,6 @@ local.properties
 *.jks
 .kotlin/
 .idea/
+# Built by tools/build_native.sh; the test authority is made by CI.
+core/engine/build-native/
+app/src/e2e/res/raw/

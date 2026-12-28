@@ -1,18 +1,24 @@
 package com.bemail.core.data
 
 import com.bemail.core.model.Account
-import com.bemail.core.model.AccountKind
+import com.bemail.core.model.AccountStatus
 import com.bemail.core.model.Address
 import com.bemail.core.model.Attachment
 import com.bemail.core.model.Draft
+import com.bemail.core.model.FailureKind
 import com.bemail.core.model.Folder
 import com.bemail.core.model.FolderRole
+import com.bemail.core.model.MailFailure
+import com.bemail.core.model.MailList
 import com.bemail.core.model.MailMessage
+import com.bemail.core.model.MailQuery
 import com.bemail.core.model.MailboxQuery
 import com.bemail.core.model.MessageSummary
-import com.bemail.core.model.SyncProgress
+import java.io.File
 import java.time.Clock
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -24,8 +30,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-const val SEND_UNDO_MILLIS = 5_000L
-
 /** In-memory demo mail. Nothing touches a network, and changes last until the process ends. */
 class DemoMailRepository(
     private val clock: Clock,
@@ -33,95 +37,122 @@ class DemoMailRepository(
     private val drafts: DraftRepository,
 ) : MailRepository {
     private val messages = MutableStateFlow(DemoData.messages(clock.instant()).associateBy { it.id })
-    private val pending = ConcurrentHashMap<String, Job>()
+    private val pending = ConcurrentHashMap<Long, Pair<String, Job>>()
+    private val tickets = AtomicLong()
+    private val revisions = AtomicLong()
 
-    override fun observeAccounts(): Flow<List<Account>> = flowOf(DemoData.accounts)
+    override val isDemo get() = true
+
+    override fun observeAccounts(): Flow<List<Account>> = messages.map { all ->
+        val inboxes = inboxes()
+        DemoData.accounts.map { account ->
+            account.copy(
+                unread = all.values.count { it.summary.accountId == account.id && it.summary.unread && it.summary.folderId in inboxes },
+                status = AccountStatus.UpToDate(clock.instant()),
+            )
+        }
+    }.distinctUntilChanged()
 
     override fun observeFolders(): Flow<List<Folder>> = flowOf(DemoData.folders)
 
-    override fun observeMessages(query: MailboxQuery): Flow<List<MessageSummary>> = messages.map { all ->
-        val inboxes = DemoData.folders.filter { it.role == FolderRole.INBOX }.map { it.id }.toSet()
-        all.values.asSequence().map { it.summary }
+    private fun inboxes() = DemoData.folders.filter { it.role == FolderRole.INBOX }.map { it.id }.toSet()
+
+    private fun matching(all: Collection<MailMessage>, query: MailQuery): List<MessageSummary> {
+        val inboxes = inboxes()
+        val needle = query.search.trim()
+        return all.asSequence().map { it.summary }
             .filter {
-                when (query) {
+                when (val box = query.box) {
                     MailboxQuery.AllInboxes -> it.folderId in inboxes
                     MailboxQuery.Starred -> it.starred && !it.folderId.endsWith("/trash")
-                    is MailboxQuery.InFolder -> it.folderId == query.folderId
+                    MailboxQuery.Outbox -> false
+                    is MailboxQuery.InFolder -> it.folderId == box.folderId
                 }
             }
+            .filter { query.accountId == null || it.accountId == query.accountId }
+            .filter { !query.unreadOnly || it.unread }
+            .filter { m -> needle.isEmpty() || listOf(m.subject, m.preview, m.from.name, m.from.email).any { it.contains(needle, ignoreCase = true) } }
             .sortedByDescending { it.sentAt }
             .toList()
-    }.distinctUntilChanged()
+    }
 
-    override fun observeMessage(id: String): Flow<MailMessage?> = messages.map { it[id] }.distinctUntilChanged()
+    override fun observeList(query: MailQuery, todayFrom: Instant): Flow<MailList> = messages.map { all ->
+        val found = matching(all.values, query)
+        MailList(found.map { it.id }, found.count { it.sentAt >= todayFrom }, revisions.incrementAndGet())
+    }
 
-    override fun observeConversation(messageId: String): Flow<List<MessageSummary>> = messages.map { all ->
-        val current = all[messageId] ?: return@map emptyList()
-        all.values.map { it.summary }
-            .filter { it.id != messageId && it.conversationId == current.summary.conversationId }
+    override suspend fun rows(ids: List<String>): List<MessageSummary> = ids.mapNotNull { messages.value[it]?.summary }
+
+    override fun observeChanges(): Flow<Unit> = messages.map { }
+
+    override suspend fun message(id: String): MailMessage? = messages.value[id]
+
+    override suspend fun folderOf(id: String): String? = messages.value[id]?.summary?.folderId
+
+    override suspend fun conversation(id: String): List<MessageSummary> {
+        val current = messages.value[id] ?: return emptyList()
+        return messages.value.values.map { it.summary }
+            .filter { it.id != id && it.conversationId == current.summary.conversationId }
             .sortedByDescending { it.sentAt }
-    }.distinctUntilChanged()
-
-    override fun observeSyncProgress(): Flow<SyncProgress?> = flowOf(SyncProgress(AccountKind.POP3, 118, 340))
+    }
 
     override fun contact(email: String): Address? =
         messages.value.values.firstOrNull { it.summary.from.email.equals(email, ignoreCase = true) }?.summary?.from
 
-    override suspend fun refresh() {
+    override suspend fun refresh(): String {
         delay(700)
+        return "Demo mail: there is no server to check"
     }
 
-    override fun setRead(id: String, read: Boolean) = edit(id) { it.copy(unread = !read) }
+    override suspend fun setRead(id: String, read: Boolean) = edit(id) { it.copy(unread = !read) }
 
-    override fun setStarred(id: String, starred: Boolean) = edit(id) { it.copy(starred = starred) }
+    override suspend fun setStarred(id: String, starred: Boolean) = edit(id) { it.copy(starred = starred) }
 
     private fun edit(id: String, change: (MessageSummary) -> MessageSummary) = messages.update { all ->
         val m = all[id] ?: return@update all
         all + (id to m.copy(summary = change(m.summary)))
     }
 
-    override fun move(id: String, role: FolderRole): MoveUndo? {
+    override suspend fun move(id: String, role: FolderRole): MoveUndo? {
         val m = messages.value[id] ?: return null
         val target = DemoData.folders.firstOrNull { it.accountId == m.summary.accountId && it.role == role } ?: return null
-        if (target.id == m.summary.folderId) {
-            if (role != FolderRole.TRASH) return null
-            messages.update { it - id }
-            return MoveUndo(m)
-        }
         return moveToFolder(id, target.id)
     }
 
-    override fun moveToFolder(id: String, folderId: String): MoveUndo? {
+    override suspend fun moveToFolder(id: String, folderId: String): MoveUndo? {
         val m = messages.value[id] ?: return null
         if (m.summary.folderId == folderId) return null
         edit(id) { it.copy(folderId = folderId) }
-        return MoveUndo(m)
+        return MoveUndo(id, m.summary.folderId)
     }
 
-    override fun undo(move: MoveUndo) = messages.update { all ->
-        // Only the location comes back; read and star changes made since are kept.
-        val current = all[move.before.id]
-        val restored = current?.copy(summary = current.summary.copy(folderId = move.before.summary.folderId)) ?: move.before
-        all + (move.before.id to restored)
-    }
+    override suspend fun undo(move: MoveUndo) = edit(move.messageId) { it.copy(folderId = move.fromFolderId) }
 
-    override suspend fun queueSend(draft: Draft) {
+    override suspend fun deleteForever(id: String) = messages.update { it - id }
+
+    override suspend fun queueSend(draft: Draft): SendTicket {
         drafts.save(draft)
-        pending.remove(draft.id)?.cancel()
-        pending[draft.id] = scope.launch {
+        val ticket = tickets.incrementAndGet()
+        pending[ticket] = draft.id to scope.launch {
             delay(SEND_UNDO_MILLIS)
             // Removing the entry is what makes the send final: cancelSend cannot succeed after this.
-            if (pending.remove(draft.id) == null) return@launch
+            if (pending.remove(ticket) == null) return@launch
             deliver(draft)
             drafts.delete(draft.id)
         }
+        return SendTicket(ticket, draft.id)
     }
 
-    override fun cancelSend(draftId: String): Boolean {
-        val job = pending.remove(draftId) ?: return false
-        job.cancel()
+    override suspend fun cancelSend(ticket: SendTicket): Boolean {
+        val job = pending.remove(ticket.id) ?: return false
+        job.second.cancel()
         return true
     }
+
+    override fun observeOutbox(): Flow<List<Queued>> = flowOf(emptyList())
+
+    override suspend fun saveAttachment(messageId: String, attachmentId: String, to: File): Unit =
+        throw MailFailure(FailureKind.UNSUPPORTED, "Demo attachment: there is no file to save")
 
     private fun deliver(draft: Draft) {
         val account = DemoData.accounts.first { it.id == draft.accountId }

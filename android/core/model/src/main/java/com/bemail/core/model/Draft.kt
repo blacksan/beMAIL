@@ -12,8 +12,12 @@ data class StyleSpan(val start: Int, val end: Int, val style: TextStyleKind)
 @Serializable
 data class Quote(val author: String, val time: String, val text: String)
 
+/** [uri] is a file in the app's own storage, or in demo mail any reference. */
 @Serializable
 data class DraftAttachment(val name: String, val sizeBytes: Long, val uri: String)
+
+@Serializable
+enum class ComposeMode { NEW, REPLY, REPLY_ALL, FORWARD }
 
 @Serializable
 data class Draft(
@@ -31,11 +35,24 @@ data class Draft(
     val spans: List<StyleSpan> = emptyList(),
     val quote: Quote? = null,
     val attachments: List<DraftAttachment> = emptyList(),
+    val mode: ComposeMode = ComposeMode.NEW,
+    /** The message replied to or forwarded. */
+    val sourceId: String? = null,
+    /** The mail engine's id, once it holds a copy. */
+    val engineId: Long? = null,
+    /** Why it came back from the outbox. */
+    val error: String? = null,
+    /** It may already have been delivered: ask before sending it again. */
+    val maybeSent: Boolean = false,
 )
-
-@Serializable
-enum class ComposeMode { NEW, REPLY, FORWARD }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-data class Settings(val themeMode: ThemeMode = ThemeMode.SYSTEM, val wallpaperColors: Boolean = false)
+data class Settings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val wallpaperColors: Boolean = false,
+    /** Looking around with example mail; only possible without accounts. */
+    val demo: Boolean = false,
+    /** Minutes between checks in the background; 0 for never. */
+    val checkMinutes: Int = 15,
+)

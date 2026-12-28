@@ -53,11 +53,28 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
     fun setWallpaperColors(on: Boolean) {
         viewModelScope.launch { repository.setWallpaperColors(on) }
     }
+
+    fun setCheckMinutes(minutes: Int) {
+        viewModelScope.launch { repository.setCheckMinutes(minutes) }
+    }
+
+    fun leaveDemo() {
+        viewModelScope.launch { repository.setDemo(false) }
+    }
 }
+
+private val CHECKS = listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 60 to "1 hour")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MoreScreen(viewModel: SettingsViewModel, version: String, onLicences: () -> Unit) {
+fun MoreScreen(
+    viewModel: SettingsViewModel,
+    version: String,
+    demo: Boolean,
+    onPrivacy: () -> Unit,
+    onLicences: () -> Unit,
+    onNotifications: () -> Unit,
+) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scheme = MaterialTheme.colorScheme
@@ -101,14 +118,62 @@ fun MoreScreen(viewModel: SettingsViewModel, version: String, onLicences: () -> 
                     }
                 }
             }
+            if (!demo) {
+                item(key = "mail") {
+                    SectionLabel("New mail")
+                    AppCard(Modifier.padding(horizontal = 16.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text("Check in the background", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                            Text(
+                                "Android decides the exact time, and may wait longer to save battery. While beMAIL is open, " +
+                                    "mail arrives as it comes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CHECKS.forEach { (minutes, label) ->
+                                    PillChip(label, settings.checkMinutes == minutes, { viewModel.setCheckMinutes(minutes) })
+                                }
+                            }
+                        }
+                        RowDivider()
+                        CardRow(
+                            title = "Notifications",
+                            subtitle = "One category for each account",
+                            onClick = onNotifications,
+                            leading = { TintedIcon(BeIcons.Inbox, scheme.primary) },
+                        )
+                    }
+                }
+            }
             item {
                 SectionLabel("About")
                 AppCard(Modifier.padding(horizontal = 16.dp)) {
                     CardRow(
                         title = "beMAIL $version",
-                        subtitle = "This version shows example mail and connects to no server",
+                        subtitle = if (demo) "Showing example mail" else "Mail goes only between this phone and your servers",
                         leading = { TintedIcon(BeIcons.About, scheme.primary) },
-                        trailing = { Tag("Demo mail", scheme.secondary) },
+                        trailing = if (demo) {
+                            { Tag("Demo mail", scheme.secondary) }
+                        } else {
+                            null
+                        },
+                    )
+                    if (demo) {
+                        RowDivider()
+                        CardRow(
+                            title = "Leave demo mail",
+                            subtitle = "Back to the start, to add your own account",
+                            onClick = viewModel::leaveDemo,
+                            leading = { TintedIcon(BeIcons.Accounts, scheme.primary) },
+                        )
+                    }
+                    RowDivider()
+                    CardRow(
+                        title = "Privacy",
+                        subtitle = "What leaves this phone and what is stored",
+                        onClick = onPrivacy,
+                        leading = { TintedIcon(BeIcons.Lock, scheme.primary) },
                     )
                     RowDivider()
                     CardRow(
@@ -126,6 +191,43 @@ fun MoreScreen(viewModel: SettingsViewModel, version: String, onLicences: () -> 
 private fun android.content.Context.asset(path: String): String =
     assets.open(path).bufferedReader().use { it.readText() }
 
+private val PRIVACY = listOf(
+    "Where your mail goes" to
+        "Only between this phone and the mail servers you set up, over encrypted connections. When you add an account, " +
+        "beMAIL may also ask your address’s own domain for its server settings. There is no beMAIL server.",
+    "No tracking" to
+        "No analytics, no advertising and no crash reporting. Pictures from the internet in a message are only loaded " +
+        "if you ask, because loading them tells the sender you opened it.",
+    "What is stored" to
+        "Mail, attachments and drafts are kept in the app’s private storage, which other apps cannot read. They are not " +
+        "encrypted by beMAIL itself; your phone’s storage encryption protects them when it is locked after a restart. " +
+        "Passwords are encrypted with a key held by Android’s Keystore. Nothing is included in Android backups.",
+    "Removing it" to
+        "Removing an account deletes its password and mail from this phone. Uninstalling beMAIL deletes everything it " +
+        "stored. Neither changes the mail on your server.",
+)
+
+@Composable
+fun PrivacyScreen(onBack: () -> Unit) {
+    val listState = rememberLazyListState()
+    val scheme = MaterialTheme.colorScheme
+    HidingTopBarScaffold(
+        listState = listState,
+        topBar = { PillTopBar("Privacy", navigation = { PillIconButton(LineIcons.Back, "Back", onBack) }) },
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+            PRIVACY.forEach { (title, text) ->
+                item {
+                    SectionLabel(title)
+                    AppCard(Modifier.padding(horizontal = 16.dp)) {
+                        Text(text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun LicencesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -134,8 +236,10 @@ fun LicencesScreen(onBack: () -> Unit) {
     val entries = androidx.compose.runtime.remember {
         listOf(
             "Outfit typeface, SIL Open Font License 1.1" to context.asset("licenses/outfit-OFL.txt"),
-            "AndroidX, Jetpack Compose, Material 3, Kotlin, kotlinx.coroutines and kotlinx.serialization, Apache License 2.0" to
+            "AndroidX, Jetpack Compose, Material 3, WorkManager, Kotlin, kotlinx.coroutines and kotlinx.serialization, " +
+                "Java Native Access (used under Apache 2.0) and rustls-platform-verifier, Apache License 2.0" to
                 context.asset("licenses/apache-2.0.txt"),
+            "Rust parts of the mail engine" to context.asset("licenses/rust.txt"),
         )
     }
     HidingTopBarScaffold(
@@ -144,12 +248,20 @@ fun LicencesScreen(onBack: () -> Unit) {
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
             entries.forEach { (title, text) ->
-                item {
-                    SectionLabel(if (title.startsWith("Outfit")) "Font" else "Libraries")
-                    AppCard(Modifier.padding(horizontal = 16.dp)) {
+                // One card per notice: the Rust file alone is hundreds of kilobytes.
+                val notices = text.split("\n----\n")
+                items(notices.size) { i ->
+                    if (i == 0) SectionLabel(
+                        when {
+                            title.startsWith("Outfit") -> "Font"
+                            title.startsWith("Rust") -> "Mail engine"
+                            else -> "Libraries"
+                        },
+                    )
+                    AppCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                            Text(text, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                            if (i == 0) Text(title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                            Text(notices[i].trim(), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         }
                     }
                 }

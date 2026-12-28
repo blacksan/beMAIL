@@ -33,7 +33,7 @@ for path in glob.glob("**/build/test-results/**/*.xml", recursive=True):
             failures.extend("  " + l.strip() for l in keep)
 
 log = pathlib.Path(sys.argv[1]).read_text(errors="replace").split("\n")
-errors = [l for l in log if re.match(r"(e: |error:|ERROR:|AAPT:|w: .*error)", l.strip())]
+errors = [l for l in log if re.match(r"(e: |error(\[E\d+\])?:|ERROR:|AAPT:|w: .*error|--> )", l.strip())]
 lint = [l for l in log if re.search(r": Error: ", l)]
 wrong = []
 for i, l in enumerate(log):

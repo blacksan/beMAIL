@@ -2,12 +2,12 @@ name: Android
 
 on:
   pull_request:
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "crates/engine/**", "crates/mobile/**", "Cargo.*", ".github/workflows/android.yml"]
   # Path filters do not apply to tags: pushing android-v1.2.3 publishes a release.
   push:
     branches: [main]
     tags: ["android-v*"]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "crates/engine/**", "crates/mobile/**", "Cargo.*", ".github/workflows/android.yml"]
   workflow_dispatch:
     inputs:
       version:
@@ -35,6 +35,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A full release (a version without a dash) must never go out signed with a throwaway key: nobody could update it.
+      - name: Refuse a full release without the signing key
+        working-directory: .
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          [ -n "$RELEASE_VERSION" ] || exit 0
+          version="${RELEASE_VERSION#android-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]] || { echo "::error::'$version' is not a version"; exit 1; }
+          case "$version" in
+            *-*) ;;
+            *)
+              if [ -z "$KEYSTORE_BASE64" ]; then
+                echo "::error title=Full release refused::$version is a full release, but the KEYSTORE_BASE64 secret is not set. Add the signing key (see android/README.md), or release a version with a suffix such as $version-rc.1."
+                exit 1
+              fi
+              ;;
+          esac
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -43,6 +62,45 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
+
+      - name: Rust
+        working-directory: .
+        run: |
+          rustup update stable --no-self-update
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-ndk
+            target
+          key: android-rust-${{ hashFiles('Cargo.lock') }}
+          restore-keys: android-rust-
+
+      - name: Build the mail engine
+        working-directory: .
+        run: |
+          set -o pipefail
+          {
+            command -v cargo-ndk >/dev/null || cargo install cargo-ndk --locked
+            android/tools/build_native.sh
+          } 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+
+      # The vendored AAR holds the Java side of a Rust crate; the two must be the same release.
+      - name: Check the vendored certificate verifier
+        run: |
+          locked="$(grep -A1 'name = "rustls-platform-verifier-android"' ../Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')"
+          pinned="$(sed -n 's/^rustlsPlatformVerifier = "\(.*\)"/\1/p' gradle/libs.versions.toml)"
+          [ "$locked" = "$pinned" ] || { echo "::error::Cargo.lock has rustls-platform-verifier-android $locked, android/maven has $pinned"; exit 1; }
+          cd maven && sha256sum -c SHA256SUMS
+
+      - name: Make the emulator test's certificates
+        run: |
+          python3 tools/mail_servers.py certs "$RUNNER_TEMP/certs"
+          mkdir -p app/src/e2e/res/raw
+          cp "$RUNNER_TEMP/certs/ca.pem" app/src/e2e/res/raw/test_ca.pem
 
       - name: Restore signing key
         env:
@@ -63,11 +121,36 @@ jobs:
         run: |
           set -o pipefail
           export VERSION_NAME="${RELEASE_VERSION#android-v}"
-          gradle testDebugUnitTest :app:lintRelease :app:assembleRelease --continue --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          gradle testDebugUnitTest :app:lintRelease :app:assembleRelease :app:assembleE2e --continue --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"
 
       - name: Explain the failure
         if: failure()
         run: python3 tools/ci_annotate.py "$RUNNER_TEMP/gradle.log"
+
+      - name: Check the APK
+        run: |
+          set -o pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          unzip -o -q "$apk" 'lib/*' -d "$RUNNER_TEMP/apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            for so in libbemail_mobile.so libjnidispatch.so; do
+              test -f "$RUNNER_TEMP/apk/lib/$abi/$so" || { echo "::error::$abi/$so is missing"; exit 1; }
+            done
+          done
+          # 16 KB pages: every loadable segment of the 64 bit libraries, and their place in the APK.
+          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for so in "$RUNNER_TEMP"/apk/lib/{arm64-v8a,x86_64}/*.so; do
+            if "$readelf" -lW "$so" | awk '$1 == "LOAD" && $NF != "0x4000" && $NF != "0x10000"' | grep -q .; then
+              echo "::error::$so is not aligned for 16 KB pages"; exit 1
+            fi
+          done
+          "$tools/zipalign" -c -P 16 4 "$apk" || { echo "::error::the APK is not 16 KB aligned"; exit 1; }
+          permissions="$("$tools/aapt2" dump permissions "$apk" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort | tr '\n' ' ')"
+          echo "::notice title=Permissions::$permissions"
+          expected="android.permission.ACCESS_NETWORK_STATE android.permission.INTERNET android.permission.POST_NOTIFICATIONS android.permission.RECEIVE_BOOT_COMPLETED android.permission.WAKE_LOCK com.bemail.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION "
+          [ "$permissions" = "$expected" ] || { echo "::error::unexpected permissions: $permissions"; exit 1; }
+          echo "::notice title=APK size::$(stat -c %s "$apk") bytes"
 
       - uses: actions/upload-artifact@v4
         if: success()
@@ -75,6 +158,14 @@ jobs:
           name: bemail-android-${{ github.run_number }}
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: e2e-${{ github.run_number }}
+          path: |
+            android/app/build/outputs/apk/e2e/app-e2e.apk
+            ${{ runner.temp }}/certs
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -113,9 +204,41 @@ jobs:
           path: smoke/*.png
           if-no-files-found: ignore
 
-  # Publishes the APK that passed the emulator test.
+  # The app against Dovecot (IMAP and POP3) and an SMTP server on the runner.
+  e2e:
+    needs: build
+    # 24.04 has Dovecot 2.3, which the test's configuration is written for.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-${{ github.run_number }}
+          path: ${{ runner.temp }}/e2e
+      - name: Mail servers
+        run: sudo apt-get update && sudo apt-get install -y dovecot-imapd dovecot-pop3d
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: python3 android/tools/e2e.py "$(find "$RUNNER_TEMP/e2e" -name app-e2e.apk)" "$(dirname "$(find "$RUNNER_TEMP/e2e" -name ca.pem)")" e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e/*.png
+          if-no-files-found: ignore
+
+  # Publishes the APK that passed the emulator tests.
   release:
-    needs: [build, smoke]
+    needs: [build, smoke, e2e]
     if: startsWith(github.ref, 'refs/tags/android-v') || (github.ref == 'refs/heads/main' && inputs.version != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -140,13 +263,19 @@ jobs:
           notes="android/release-notes/$version.md"
           test -f "$notes"
           flags=()
-          case "$version" in *-*) flags+=(--prerelease) ;; esac
+          case "$version" in
+            *-*) flags+=(--prerelease) ;;
+            *)
+              signer="$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "beMAIL-$version.apk")"
+              case "$signer" in *"CN=Android Debug"*) echo "::error::a full release cannot be signed with a debug key"; exit 1 ;; esac
+              ;;
+          esac
           gh release create "$TAG" "beMAIL-$version.apk" "beMAIL-$version.apk.sha256" \
             --target "$GITHUB_SHA" --title "beMAIL for Android $version" --notes-file "$notes" "${flags[@]}"
 
   # Artifacts cannot be fetched from everywhere, so pull requests also get the pictures on a branch of their own.
   screenshots:
-    needs: [build, smoke]
+    needs: [build, smoke, e2e]
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -162,6 +291,11 @@ jobs:
         continue-on-error: true
         with:
           name: smoke-screenshots
+          path: shots
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: e2e-screenshots
           path: shots
       - name: Publish to ci-screenshots
         env:

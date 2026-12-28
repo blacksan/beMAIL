@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.bemail.core.data.DraftRepository
@@ -23,6 +24,7 @@ import kotlinx.serialization.json.Json
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore("settings")
 private val Context.draftStore: DataStore<Preferences> by preferencesDataStore("drafts")
+private val Context.engineDraftStore: DataStore<Preferences> by preferencesDataStore("engine_drafts")
 
 private fun DataStore<Preferences>.safeData(): Flow<Preferences> =
     data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
@@ -31,11 +33,15 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
     private val store = context.applicationContext.settingsStore
     private val theme = stringPreferencesKey("theme")
     private val wallpaper = booleanPreferencesKey("wallpaper_colors")
+    private val demo = booleanPreferencesKey("demo")
+    private val minutes = intPreferencesKey("check_minutes")
 
     override val settings: Flow<Settings> = store.safeData().map { p ->
         Settings(
             themeMode = ThemeMode.entries.firstOrNull { it.name == p[theme] } ?: ThemeMode.SYSTEM,
             wallpaperColors = p[wallpaper] ?: false,
+            demo = p[demo] ?: false,
+            checkMinutes = p[minutes] ?: 15,
         )
     }
 
@@ -46,11 +52,20 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
     override suspend fun setWallpaperColors(enabled: Boolean) {
         store.edit { it[wallpaper] = enabled }
     }
+
+    override suspend fun setDemo(enabled: Boolean) {
+        store.edit { it[demo] = enabled }
+    }
+
+    override suspend fun setCheckMinutes(minutes: Int) {
+        store.edit { it[this.minutes] = minutes }
+    }
 }
 
 /** Drafts survive the process. They hold what the user typed, and backup is off for the whole app. */
-class DataStoreDraftRepository(context: Context) : DraftRepository {
-    private val store = context.applicationContext.draftStore
+class DataStoreDraftRepository(context: Context, engine: Boolean = false) : DraftRepository {
+    /** Real mail and demo mail keep their drafts apart. */
+    private val store = context.applicationContext.let { if (engine) it.engineDraftStore else it.draftStore }
     private val key = stringPreferencesKey("drafts")
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(Draft.serializer())

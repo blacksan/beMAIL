@@ -5,11 +5,37 @@ import java.time.Instant
 @kotlinx.serialization.Serializable
 enum class AccountKind(val label: String) { GMAIL("Gmail"), OUTLOOK("Outlook"), IMAP("IMAP"), POP3("POP3") }
 
-data class Account(val id: String, val name: String, val email: String, val kind: AccountKind)
+/** Why an account needs the user. */
+enum class Problem { PASSWORD, CERTIFICATE, OTHER }
 
-enum class FolderRole { INBOX, SENT, ARCHIVE, SPAM, TRASH, CUSTOM }
+sealed interface AccountStatus {
+    data object New : AccountStatus
+    data class Syncing(val done: Int, val total: Int) : AccountStatus
+    data class UpToDate(val at: Instant) : AccountStatus
+    data class Offline(val since: Instant) : AccountStatus
+    data class Failed(val problem: Problem, val text: String) : AccountStatus
+}
 
-data class Folder(val id: String, val accountId: String, val name: String, val role: FolderRole)
+data class Account(
+    val id: String,
+    val name: String,
+    val email: String,
+    val kind: AccountKind,
+    val status: AccountStatus = AccountStatus.New,
+    val unread: Int = 0,
+    val inAllInboxes: Boolean = true,
+)
+
+enum class FolderRole { INBOX, SENT, DRAFTS, ARCHIVE, SPAM, TRASH, CUSTOM }
+
+data class Folder(
+    val id: String,
+    val accountId: String,
+    val name: String,
+    val role: FolderRole,
+    val unread: Int = 0,
+    val total: Int = 0,
+)
 
 /** A correspondent. [color] is the ARGB background of their initials avatar. */
 data class Address(val name: String, val email: String, val color: Long = avatarColorFor(email)) {
@@ -28,7 +54,7 @@ data class Attachment(val id: String, val name: String, val sizeBytes: Long, val
     val isImage: Boolean get() = mimeType.startsWith("image/")
 }
 
-/** What a list row needs. */
+/** What a list row needs. [folderId] is empty where the source does not say. */
 data class MessageSummary(
     val id: String,
     val accountId: String,
@@ -48,17 +74,31 @@ data class MailMessage(
     val to: List<Address>,
     val cc: List<Address> = emptyList(),
     val bodyText: String,
+    /** As received: untrusted, to be sanitised before it is shown. */
     val bodyHtml: String? = null,
     val attachments: List<Attachment> = emptyList(),
+    val replyTo: List<Address> = emptyList(),
 ) {
     val id: String get() = summary.id
 }
 
-/** Progress of a mailbox download. */
-data class SyncProgress(val protocol: AccountKind, val done: Int, val total: Int)
-
 sealed interface MailboxQuery {
     data object AllInboxes : MailboxQuery
     data object Starred : MailboxQuery
+    data object Outbox : MailboxQuery
     data class InFolder(val folderId: String) : MailboxQuery
 }
+
+/** One list: a mailbox, narrowed by the chips and the search field. */
+data class MailQuery(
+    val box: MailboxQuery,
+    val accountId: String? = null,
+    val unreadOnly: Boolean = false,
+    val search: String = "",
+)
+
+/**
+ * The ids of a whole list, newest first; rows are read for the visible part only. [today] is how many of the first ids
+ * are from today, and [revision] changes whenever rows may have.
+ */
+data class MailList(val ids: List<String> = emptyList(), val today: Int = 0, val revision: Long = 0)

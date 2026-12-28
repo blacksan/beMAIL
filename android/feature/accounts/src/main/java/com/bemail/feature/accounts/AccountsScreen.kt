@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.bemail.core.data.AccountManager
 import com.bemail.core.data.MailRepository
 import com.bemail.core.designsystem.component.AppCard
 import com.bemail.core.designsystem.component.HidingTopBarScaffold
@@ -45,34 +46,49 @@ import com.bemail.core.designsystem.icon.BeIcons
 import com.bemail.core.designsystem.icon.LineIcons
 import com.bemail.core.model.Account
 import com.bemail.core.model.AccountKind
-import com.bemail.core.model.MailboxQuery
-import com.bemail.core.model.SyncProgress
+import com.bemail.core.model.AccountStatus
+import com.bemail.core.model.MailFailure
+import com.bemail.core.ui.fileSize
 import com.bemail.core.ui.listTime
+import com.bemail.core.ui.statusText
 import java.time.Clock
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 data class AccountLine(val account: Account, val status: String)
 
-data class AccountsState(val accounts: List<AccountLine> = emptyList(), val progress: SyncProgress? = null, val checked: String = "")
+data class AccountsState(
+    val accounts: List<AccountLine> = emptyList(),
+    /** The first account that is downloading, with how far it is. */
+    val downloading: Pair<Account, AccountStatus.Syncing>? = null,
+    val checked: String = "",
+    /** Bytes of mail on this phone; null when there is nothing real to count. */
+    val storage: Long? = null,
+    val demo: Boolean = false,
+)
 
-class AccountsViewModel(repository: MailRepository, clock: Clock) : ViewModel() {
-    val state = combine(
-        repository.observeAccounts(),
-        repository.observeMessages(MailboxQuery.AllInboxes),
-        repository.observeSyncProgress(),
-    ) { accounts, inbox, progress ->
-        val lines = accounts.map { account ->
-            val unread = inbox.count { it.accountId == account.id && it.unread }
-            val status = when {
-                account.kind == AccountKind.POP3 -> "On this phone · copy left on server"
-                unread > 0 -> "Up to date · $unread unread"
-                else -> "Up to date"
-            }
-            AccountLine(account, status)
+class AccountsViewModel(private val repository: MailRepository, clock: Clock, manager: AccountManager?) : ViewModel() {
+    private val accounts = repository.observeAccounts()
+
+    private val storage = accounts.map {
+        try {
+            manager?.storageBytes()
+        } catch (e: MailFailure) {
+            null
         }
-        AccountsState(lines, progress, "Last checked ${listTime(clock.instant(), clock.instant(), clock.zone)}")
+    }
+
+    val state = combine(accounts, storage) { accounts, bytes ->
+        val last = accounts.mapNotNull { (it.status as? AccountStatus.UpToDate)?.at }.maxOrNull()
+        AccountsState(
+            accounts = accounts.map { AccountLine(it, statusText(it, clock)) },
+            downloading = accounts.firstNotNullOfOrNull { a -> (a.status as? AccountStatus.Syncing)?.let { a to it } },
+            checked = last?.let { "Last checked ${listTime(it, clock.instant(), clock.zone)}" }.orEmpty(),
+            storage = bytes,
+            demo = repository.isDemo,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsState())
 }
 
@@ -107,7 +123,7 @@ fun AccountsScreen(
             },
         ) { padding ->
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
-                state.progress?.let { progress -> item(key = "progress") { Progress(progress) } }
+                state.downloading?.let { (account, progress) -> item(key = "progress") { Progress(account, progress) } }
                 item(key = "accounts") {
                     Row(
                         Modifier.fillMaxWidth().padding(end = 16.dp),
@@ -115,7 +131,7 @@ fun AccountsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         SectionLabel("Your accounts")
-                        Tag("Demo mail", scheme.secondary)
+                        if (state.demo) Tag("Demo mail", scheme.secondary)
                     }
                     AppCard(Modifier.padding(horizontal = 16.dp)) {
                         state.accounts.forEachIndexed { i, line ->
@@ -124,16 +140,14 @@ fun AccountsScreen(
                         }
                     }
                 }
-                item(key = "storage") {
-                    SectionLabel("Storage")
-                    AppCard(Modifier.padding(horizontal = 16.dp)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                state.storage?.let { bytes ->
+                    item(key = "storage") {
+                        SectionLabel("Storage")
+                        AppCard(Modifier.padding(horizontal = 16.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Mail on this phone", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                                Text("412 MB", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                                Text(fileSize(bytes), style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
                             }
-                            Bar(0.41f)
-                            Text("Demo figures. Keeps the last 90 days offline", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -156,7 +170,7 @@ private fun Bar(fraction: Float) {
 }
 
 @Composable
-private fun Progress(progress: SyncProgress) {
+private fun Progress(account: Account, progress: AccountStatus.Syncing) {
     val scheme = MaterialTheme.colorScheme
     AppCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -164,7 +178,7 @@ private fun Progress(progress: SyncProgress) {
                 Icon(LineIcons.Scallop, contentDescription = null, Modifier.size(60.dp), tint = scheme.primary)
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "DOWNLOADING OVER ${progress.protocol.label} · DEMO",
+                        "DOWNLOADING ${account.name.uppercase()}",
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -184,7 +198,7 @@ private fun Progress(progress: SyncProgress) {
                     }
                 }
             }
-            Bar(progress.done.toFloat() / progress.total)
+            Bar(if (progress.total > 0) progress.done.toFloat() / progress.total else 0f)
         }
     }
 }
@@ -222,4 +236,4 @@ private fun AccountRow(line: AccountLine, onClick: () -> Unit) {
 }
 
 private fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
-    this.then(Modifier.clickable(onClickLabel = "Open folders", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick))
+    this.then(Modifier.clickable(onClickLabel = "Open account", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick))

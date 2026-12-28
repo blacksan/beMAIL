@@ -1,0 +1,29 @@
+[package]
+name = "bemail-mobile"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "The mail engine as a library for beMAIL's Android app"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+ammonia = "4"
+async-channel = "2"
+bemail-engine = { path = "../engine" }
+thiserror = "2"
+uniffi = "0.33"
+zeroize = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+rustls-platform-verifier = "0.7"

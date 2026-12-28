@@ -1,8 +1,5 @@
 package com.bemail.feature.compose
 
-import android.content.ContentResolver
-import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,13 +26,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +47,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -81,7 +79,6 @@ import com.bemail.core.designsystem.icon.LineIcons
 import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.Draft
-import com.bemail.core.model.DraftAttachment
 import com.bemail.core.model.StyleSpan
 import com.bemail.core.model.TextStyleKind
 import com.bemail.core.ui.Avatar
@@ -103,20 +100,6 @@ private fun styled(spans: List<StyleSpan>) = VisualTransformation { text ->
     TransformedText(out.toAnnotatedString(), OffsetMapping.Identity)
 }
 
-private fun describe(resolver: ContentResolver, uri: Uri): DraftAttachment {
-    var name = uri.lastPathSegment ?: "Attachment"
-    var size = 0L
-    runCatching {
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                c.getString(0)?.let { name = it }
-                size = c.getLong(1)
-            }
-        }
-    }
-    return DraftAttachment(name, size, uri.toString())
-}
-
 @Composable
 fun ComposeScreen(
     viewModel: ComposeViewModel,
@@ -136,9 +119,18 @@ fun ComposeScreen(
         loaded = true
     }
 
-    val resolver = LocalContext.current.contentResolver
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.attach(describe(resolver, uri))
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        viewModel.attachFrom(uris.map { it.toString() })
+    }
+    LaunchedEffect(state.closed) { if (state.closed) onClose() }
+    if (state.confirmResend) {
+        AlertDialog(
+            onDismissRequest = { viewModel.confirmResend(false, onUndoSend) },
+            title = { Text("Send again?") },
+            text = { Text("The last try ended before the server answered, so it may already have been delivered. Check your Sent folder first.") },
+            confirmButton = { TextButton(onClick = { viewModel.confirmResend(true, onUndoSend) }) { Text("Send again") } },
+            dismissButton = { TextButton(onClick = { viewModel.confirmResend(false, onUndoSend) }) { Text("Not now") } },
+        )
     }
 
     fun onBody(value: TextFieldValue) {
@@ -158,22 +150,29 @@ fun ComposeScreen(
         }
     }
 
-    val title = when {
-        draft?.subject?.startsWith("Re:") == true || mode == ComposeMode.REPLY -> "Reply"
-        draft?.subject?.startsWith("Fwd:") == true || mode == ComposeMode.FORWARD -> "Forward"
-        else -> "New message"
+    val title = when (draft?.mode ?: mode) {
+        ComposeMode.REPLY -> "Reply"
+        ComposeMode.REPLY_ALL -> "Reply all"
+        ComposeMode.FORWARD -> "Forward"
+        ComposeMode.NEW -> "New message"
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
         PillTopBar(
             title = title,
-            subtitle = if (state.saved) "Draft saved" else "Demo mail",
+            subtitle = when {
+                state.sending -> "Putting it in the outbox"
+                state.attaching -> "Adding the file"
+                state.saved -> "Draft saved"
+                state.demo -> "Demo mail"
+                else -> null
+            },
             navigation = { PillIconButton(LineIcons.Close, "Close and keep draft", { viewModel.flush(); onClose() }) },
             action = {
                 PillIconButton(
                     BeIcons.Send,
                     "Send",
-                    { if (viewModel.send(onUndoSend)) onClose() },
+                    { viewModel.send(onUndoSend) },
                     container = MaterialTheme.colorScheme.primary,
                     tint = MaterialTheme.colorScheme.onPrimary,
                     iconSize = 26.dp,
@@ -367,13 +366,16 @@ private fun Recipients(
 ) {
     val scheme = MaterialTheme.colorScheme
     FieldRow(label, trailing) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             chips.forEach { email ->
                 val contact = viewModel.contact(email)
                 val name = contact.name
                 Row(
                     Modifier
-                        .minimumInteractiveComponentSize()
                         .heightIn(min = 34.dp)
                         .clip(CircleShape)
                         .background(AppTheme.extended.tonal)
@@ -394,8 +396,10 @@ private fun Recipients(
                 cursorBrush = SolidColor(scheme.primary),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { viewModel.commit(field, input) }),
+                // Takes the rest of the last line, and only starts a new one when little is left.
                 modifier = Modifier
-                    .width(if (chips.isEmpty()) 200.dp else 64.dp)
+                    .weight(1f)
+                    .widthIn(min = 72.dp)
                     .padding(vertical = 8.dp)
                     .onFocusChanged { if (!it.isFocused) viewModel.commit(field, input) }
                     .semantics { contentDescription = "$label recipients" },

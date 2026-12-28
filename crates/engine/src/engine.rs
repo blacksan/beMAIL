@@ -566,6 +566,11 @@ impl Engine {
         }
     }
 
+    /// The folder a message is in, from the store alone: nothing is downloaded.
+    pub fn folder_of(&self, id: MessageId) -> Result<FolderId> {
+        Ok(self.inner.store.location(id)?.folder)
+    }
+
     /// Why a draft came back from the outbox, or why it is still waiting there.
     pub fn draft_error(&self, id: DraftId) -> Result<Option<String>> {
         self.inner.store.draft_error(id)

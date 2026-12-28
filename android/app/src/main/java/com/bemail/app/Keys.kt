@@ -21,6 +21,9 @@ data object AccountsKey : NavKey
 data object MoreKey : NavKey
 
 @Serializable
+data object WelcomeKey : NavKey
+
+@Serializable
 data class MessageKey(val id: String) : NavKey
 
 @Serializable
@@ -35,8 +38,12 @@ data object AddProviderKey : NavKey
 @Serializable
 data class SignInKey(val kind: AccountKind) : NavKey
 
+/** The account form: new, prefilled for Gmail with an app password, or changing [accountId]. */
 @Serializable
-data class AddAccountKey(val kind: AccountKind) : NavKey
+data class AddAccountKey(val kind: AccountKind, val gmail: Boolean = false, val accountId: String? = null) : NavKey
 
 @Serializable
 data object LicencesKey : NavKey
+
+@Serializable
+data object PrivacyKey : NavKey

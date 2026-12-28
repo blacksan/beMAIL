@@ -1,10 +1,7 @@
 package com.bemail.feature.inbox
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -16,12 +13,15 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -42,16 +43,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bemail.core.designsystem.component.AppCard
+import com.bemail.core.designsystem.component.CardRow
+import com.bemail.core.designsystem.component.ChipRow
 import com.bemail.core.designsystem.component.EmptyState
 import com.bemail.core.designsystem.component.FloatingPill
 import com.bemail.core.designsystem.component.HidingTopBarScaffold
-import com.bemail.core.designsystem.component.PillChip
 import com.bemail.core.designsystem.component.PillIconButton
 import com.bemail.core.designsystem.component.PillTopBar
 import com.bemail.core.designsystem.component.ScreenFab
 import com.bemail.core.designsystem.component.TintedIcon
 import com.bemail.core.designsystem.icon.BeIcons
 import com.bemail.core.designsystem.icon.LineIcons
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** The brand envelope in the header's left slot; decorative. */
 @Composable
@@ -59,13 +63,14 @@ fun BrandDisc() {
     TintedIcon(BeIcons.Mail, MaterialTheme.colorScheme.primary, size = 52.dp, iconSize = 28.dp)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InboxScreen(
     viewModel: MailListViewModel,
     onOpenMessage: (String) -> Unit,
     onCompose: () -> Unit,
     selectedId: String? = null,
+    onEditAccount: (String) -> Unit = {},
+    onLeaveDemo: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -88,20 +93,43 @@ fun InboxScreen(
                 }
             },
         ) { padding ->
-            MailLazyList(viewModel, state, listState, padding, selectedId, onOpenMessage, "Nothing here", "No messages match.") {
+            val empty = if (state.query.isBlank() && state.filter == FILTER_ALL) "New mail appears here." else "No messages match."
+            MailLazyList(viewModel, state, listState, padding, selectedId, onOpenMessage, "Nothing here", empty) {
+                if (onLeaveDemo != null) item(key = "demo") { DemoBanner(onLeaveDemo) }
+                items(state.notices, key = { "notice-${it.accountId}" }) { notice ->
+                    NoticeCard(notice) { onEditAccount(notice.accountId) }
+                }
                 item(key = "filters") {
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        InboxFilter.entries.forEach { f ->
-                            PillChip(f.label, state.filter == f, { viewModel.setFilter(f) })
-                        }
-                    }
+                    ChipRow(state.chips, state.filter, viewModel::setFilter, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                 }
             }
         }
         ScreenFab("Compose", BeIcons.Compose, onCompose)
+    }
+}
+
+@Composable
+private fun DemoBanner(onLeave: () -> Unit) {
+    AppCard(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        CardRow(
+            title = "Demo mail",
+            subtitle = "Nothing here is real. Tap to leave and add your own account.",
+            onClick = onLeave,
+            leading = { TintedIcon(BeIcons.About, MaterialTheme.colorScheme.secondary) },
+        )
+    }
+}
+
+@Composable
+private fun NoticeCard(notice: AccountNotice, onClick: () -> Unit) {
+    val color = if (notice.needsUser) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    AppCard(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        CardRow(
+            title = if (notice.needsUser) "${notice.name} needs attention" else "${notice.name} is offline",
+            subtitle = notice.text,
+            onClick = onClick,
+            leading = { TintedIcon(if (notice.needsUser) BeIcons.Lock else BeIcons.Cloud, color) },
+        )
     }
 }
 
@@ -153,6 +181,21 @@ internal fun MailLazyList(
 ) {
     val pull = rememberPullToRefreshState()
     val actions = RowActions(open = onOpenMessage, archive = viewModel::archive, delete = viewModel::delete)
+    LaunchedEffect(viewModel, listState) {
+        snapshotFlow {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            (visible.firstOrNull()?.index ?: 0) to (visible.lastOrNull()?.index ?: 0)
+        }.distinctUntilChanged().collect { (first, last) -> viewModel.onVisible(first, last) }
+    }
+    if (state.confirmDelete != null) {
+        AlertDialog(
+            onDismissRequest = { viewModel.confirmDelete(false) },
+            title = { Text("Delete for good?") },
+            text = { Text("It is removed from this phone and from the server. This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { viewModel.confirmDelete(true) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { viewModel.confirmDelete(false) }) { Text("Cancel") } },
+        )
+    }
     PullToRefreshBox(
         isRefreshing = state.refreshing,
         onRefresh = viewModel::refresh,
@@ -167,8 +210,8 @@ internal fun MailLazyList(
     ) {
         LazyColumn(Modifier.fillMaxSize().testTag("mailList"), state = listState, contentPadding = padding) {
             header()
-            mailSections(state.sections, selectedId, actions)
-            if (!state.loading && state.sections.isEmpty()) {
+            mailSections(state, selectedId, actions)
+            if (!state.loading && state.ids.isEmpty()) {
                 item(key = "empty") { EmptyState(BeIcons.Inbox, emptyTitle, emptyMessage) }
             }
         }

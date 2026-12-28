@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +52,11 @@ import com.bemail.core.designsystem.component.LocalBottomBarSpace
 import com.bemail.core.designsystem.component.NavItem
 import com.bemail.core.designsystem.component.SideRail
 import com.bemail.core.designsystem.icon.BeIcons
+import com.bemail.core.model.AccountKind
 import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.MailboxQuery
+import com.bemail.feature.accounts.AccountForm
+import com.bemail.feature.accounts.AccountFormViewModel
 import com.bemail.feature.accounts.AccountsScreen
 import com.bemail.feature.accounts.AccountsViewModel
 import com.bemail.feature.accounts.AddAccountScreen
@@ -71,8 +75,11 @@ import com.bemail.feature.message.MessageScreen
 import com.bemail.feature.message.MessageViewModel
 import com.bemail.feature.settings.LicencesScreen
 import com.bemail.feature.settings.MoreScreen
+import com.bemail.feature.settings.PrivacyScreen
 import com.bemail.feature.settings.SettingsViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -95,9 +102,36 @@ private fun isTab(scene: Scene<NavKey>): Boolean = scene.entries.lastOrNull()?.c
 private val TwoPaneWidth = 840.dp
 private val RailWidth = 600.dp
 
+private val addFlow: (NavKey?) -> Boolean = { it is AddProviderKey || it is SignInKey || it is AddAccountKey }
+
 @Composable
-fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)) {
+fun BeMailRoot(
+    env: AppEnv,
+    initial: List<NavKey> = listOf(InboxKey),
+    /** No account yet: everything starts at the welcome screen. */
+    welcome: Boolean = false,
+    requests: Flow<NavKey> = emptyFlow(),
+    onNotificationSettings: () -> Unit = {},
+    /** Off only for tests that take pictures of the account form. */
+    secureForms: Boolean = true,
+) {
+    // Adding the first account, or removing the last, starts the stack afresh.
+    key(welcome) {
+        Pages(env, if (welcome) listOf(WelcomeKey) else initial, welcome, requests, onNotificationSettings, secureForms)
+    }
+}
+
+@Composable
+private fun Pages(
+    env: AppEnv,
+    initial: List<NavKey>,
+    welcome: Boolean,
+    requests: Flow<NavKey>,
+    onNotificationSettings: () -> Unit,
+    secureForms: Boolean,
+) {
     val backStack = rememberNavBackStack(*initial.toTypedArray())
+    val mode = if (env.mail.isDemo) "demo" else "real"
     val snackbars = remember { SnackbarHostState() }
     /** The tab the bar's selection moves from. */
     var previousTab by rememberSaveable { mutableIntStateOf(tabOf(initial)) }
@@ -119,8 +153,20 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
         if (key != InboxKey) backStack.add(key)
     }
 
-    LaunchedEffect(container.messenger) {
-        container.messenger.messages.collectLatest { message ->
+    fun leaveAddFlow() {
+        while (backStack.size > 1 && addFlow(backStack.lastOrNull())) back()
+    }
+
+    fun setDemo(on: Boolean) {
+        env.scope.launch { env.settings.setDemo(on) }
+    }
+
+    if (!welcome) {
+        LaunchedEffect(requests) { requests.collect { push(it) } }
+    }
+
+    LaunchedEffect(env.messenger) {
+        env.messenger.messages.collectLatest { message ->
             val result = withTimeoutOrNull(message.millis) {
                 snackbars.showSnackbar(message.text, message.actionLabel, duration = SnackbarDuration.Indefinite)
             }
@@ -129,8 +175,8 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val rail = maxWidth >= RailWidth
-        val twoPane = maxWidth >= TwoPaneWidth
+        val rail = maxWidth >= RailWidth && !welcome
+        val twoPane = maxWidth >= TwoPaneWidth && !welcome
 
         // Part of the tab's page, so that it moves with the page.
         val withBar: @Composable (Int, @Composable () -> Unit) -> Unit = { index, content ->
@@ -170,29 +216,40 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
                         popTransitionSpec = closePage(::isTab),
                         predictivePopTransitionSpec = swipePageAway(),
                         entryProvider = entryProvider {
+                            entry<WelcomeKey> {
+                                WelcomeScreen(onAddAccount = { push(AddProviderKey) }, onDemo = { setDemo(true) })
+                            }
                             entry<InboxKey> {
                                 withBar(0) {
-                                    ListAndDetail(container, twoPane, ::push) { selected, open ->
+                                    ListAndDetail(env, mode, twoPane, ::push) { selected, open ->
                                         InboxScreen(
-                                            viewModel = listViewModel(container, MailboxQuery.AllInboxes),
+                                            viewModel = listViewModel(env, mode, MailboxQuery.AllInboxes),
                                             onOpenMessage = open,
                                             onCompose = { push(ComposeKey(ComposeMode.NEW)) },
                                             selectedId = selected,
+                                            onEditAccount = { push(AddAccountKey(AccountKind.IMAP, accountId = it)) },
+                                            onLeaveDemo = if (env.mail.isDemo) {
+                                                { setDemo(false) }
+                                            } else {
+                                                null
+                                            },
                                         )
                                     }
                                 }
                             }
                             entry<StarredKey> {
                                 withBar(1) {
-                                    ListAndDetail(container, twoPane, ::push) { selected, open ->
-                                        StarredScreen(listViewModel(container, MailboxQuery.Starred), open, selected)
+                                    ListAndDetail(env, mode, twoPane, ::push) { selected, open ->
+                                        StarredScreen(listViewModel(env, mode, MailboxQuery.Starred), open, selected)
                                     }
                                 }
                             }
                             entry<FoldersKey> {
                                 withBar(2) {
                                     FoldersScreen(
-                                        viewModel = viewModel { FoldersViewModel(container.mail, container.drafts) },
+                                        viewModel = viewModel(key = "$mode-folders") {
+                                            FoldersViewModel(env.mail, env.drafts, env.messenger, env.scope)
+                                        },
                                         onOpenFolder = { push(FolderKey(it.id, it.name)) },
                                         onOpenDraft = { push(ComposeKey(ComposeMode.NEW, draftId = it.id)) },
                                     )
@@ -200,20 +257,20 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
                             }
                             entry<FolderKey> { key ->
                                 FolderScreen(
-                                    viewModel = listViewModel(container, MailboxQuery.InFolder(key.folderId)),
+                                    viewModel = listViewModel(env, mode, MailboxQuery.InFolder(key.folderId)),
                                     title = key.title,
                                     onBack = ::back,
                                     onOpenMessage = { push(MessageKey(it)) },
                                 )
                             }
-                            entry<MessageKey> { key -> Message(container, key.id, ::back, ::push) }
+                            entry<MessageKey> { key -> Message(env, mode, key.id, ::back, ::push) }
                             entry<ComposeKey> { key ->
                                 val args = ComposeArgs(key.mode, key.messageId, key.draftId)
                                 ComposeScreen(
-                                    viewModel = viewModel {
+                                    viewModel = viewModel(key = "$mode-compose-${args.id}") {
                                         ComposeViewModel(
-                                            args, container.mail, container.drafts, container.messenger,
-                                            container.clock, container.scope,
+                                            args, env.mail, env.drafts, env.staging, env.messenger,
+                                            env.clock, env.scope,
                                         )
                                     },
                                     mode = key.mode,
@@ -224,32 +281,62 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
                             entry<AccountsKey> {
                                 withBar(3) {
                                     AccountsScreen(
-                                        viewModel = viewModel { AccountsViewModel(container.mail, container.clock) },
+                                        viewModel = viewModel(key = "$mode-accounts") {
+                                            AccountsViewModel(env.mail, env.clock, env.accounts)
+                                        },
                                         onCheckMail = {
-                                            container.scope.launch {
-                                                container.mail.refresh()
-                                                container.messenger.show("Demo mail: there is no server to check")
+                                            env.scope.launch { env.messenger.show(env.mail.refresh() ?: "Mail checked") }
+                                        },
+                                        onOpenAccount = {
+                                            if (env.accounts == null) {
+                                                selectTab(tabKeys.indexOf(FoldersKey))
+                                            } else {
+                                                push(AddAccountKey(it.kind, accountId = it.id))
                                             }
                                         },
-                                        onOpenAccount = { selectTab(tabKeys.indexOf(FoldersKey)) },
-                                        onAddAccount = { push(AddProviderKey) },
+                                        // Demo mail cannot hold an account: adding one starts from the welcome screen.
+                                        onAddAccount = { if (env.accounts == null) setDemo(false) else push(AddProviderKey) },
                                     )
                                 }
                             }
                             entry<AddProviderKey> {
                                 AddProviderScreen(::back, { push(SignInKey(it)) }, { push(AddAccountKey(it)) })
                             }
-                            entry<SignInKey> { key -> SignInScreen(key.kind, ::back) }
-                            entry<AddAccountKey> { key -> AddAccountScreen(key.kind, ::back) }
-                            entry<MoreKey> {
-                                withBar(4) {
-                                    MoreScreen(
-                                        viewModel = viewModel { SettingsViewModel(container.settings) },
-                                        version = BuildConfig.VERSION_NAME,
-                                        onLicences = { push(LicencesKey) },
+                            entry<SignInKey> { key ->
+                                SignInScreen(key.kind, ::back) { push(AddAccountKey(AccountKind.IMAP, gmail = true)) }
+                            }
+                            entry<AddAccountKey> { key ->
+                                val manager = env.accounts
+                                if (manager == null) {
+                                    LaunchedEffect(Unit) { back() }
+                                } else {
+                                    AddAccountScreen(
+                                        viewModel = viewModel(key = "$mode-form-$key") {
+                                            AccountFormViewModel(
+                                                manager, env.mail, env.messenger, env.scope, key.accountId,
+                                                if (key.gmail) AccountForm.gmail() else AccountForm().withProtocol(key.kind),
+                                            )
+                                        },
+                                        onBack = ::back,
+                                        onDone = ::leaveAddFlow,
+                                        onOpenFolders = { selectTab(tabKeys.indexOf(FoldersKey)) },
+                                        secure = secureForms,
                                     )
                                 }
                             }
+                            entry<MoreKey> {
+                                withBar(4) {
+                                    MoreScreen(
+                                        viewModel = viewModel(key = "$mode-settings") { SettingsViewModel(env.settings) },
+                                        version = BuildConfig.VERSION_NAME,
+                                        demo = env.mail.isDemo,
+                                        onPrivacy = { push(PrivacyKey) },
+                                        onLicences = { push(LicencesKey) },
+                                        onNotifications = onNotificationSettings,
+                                    )
+                                }
+                            }
+                            entry<PrivacyKey> { PrivacyScreen(::back) }
                             entry<LicencesKey> { LicencesScreen(::back) }
                         },
                     )
@@ -263,30 +350,36 @@ fun BeMailRoot(container: AppContainer, initial: List<NavKey> = listOf(InboxKey)
 }
 
 @Composable
-private fun listViewModel(container: AppContainer, query: MailboxQuery): MailListViewModel =
-    viewModel(key = "list-$query") { MailListViewModel(query, container.mail, container.clock, container.messenger) }
+private fun listViewModel(env: AppEnv, mode: String, query: MailboxQuery): MailListViewModel =
+    viewModel(key = "$mode-list-$query") { MailListViewModel(query, env.mail, env.clock, env.messenger, env.scope) }
 
 @Composable
 private fun Message(
-    container: AppContainer,
+    env: AppEnv,
+    mode: String,
     id: String,
     onBack: () -> Unit,
     push: (NavKey) -> Unit,
     onOpen: (String) -> Unit = { push(MessageKey(it)) },
 ) {
     MessageScreen(
-        viewModel = viewModel(key = "message-$id") { MessageViewModel(id, container.mail, container.clock, container.messenger) },
+        viewModel = viewModel(key = "$mode-message-$id") {
+            MessageViewModel(id, env.mail, env.clock, env.messenger, env.scope, env.renderer, env.attachments)
+        },
         onBack = onBack,
         onReply = { push(ComposeKey(ComposeMode.REPLY, it)) },
+        onReplyAll = { push(ComposeKey(ComposeMode.REPLY_ALL, it)) },
         onForward = { push(ComposeKey(ComposeMode.FORWARD, it)) },
         onOpenMessage = onOpen,
+        demo = env.mail.isDemo,
     )
 }
 
 /** On a wide window a tapped message opens beside its list; otherwise on its own screen. */
 @Composable
 private fun ListAndDetail(
-    container: AppContainer,
+    env: AppEnv,
+    mode: String,
     twoPane: Boolean,
     push: (NavKey) -> Unit,
     list: @Composable (selected: String?, open: (String) -> Unit) -> Unit,
@@ -305,8 +398,8 @@ private fun ListAndDetail(
                 EmptyState(BeIcons.Mail, "Pick a message", "It opens here.", Modifier.align(Alignment.Center))
             } else {
                 CompositionLocalProvider(LocalBottomBarSpace provides 0.dp) {
-                    androidx.compose.runtime.key(id) {
-                        Message(container, id, { selected = null }, push) { selected = it }
+                    key(id) {
+                        Message(env, mode, id, { selected = null }, push) { selected = it }
                     }
                 }
             }

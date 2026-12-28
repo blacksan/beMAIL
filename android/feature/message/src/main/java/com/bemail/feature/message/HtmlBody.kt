@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,13 +47,17 @@ private object ExternalLinks : WebViewClient() {
     }
 }
 
-/** An HTML mail body: JavaScript off, network blocked, no file or content access. */
+/**
+ * An HTML mail body: JavaScript off, no file or content access, and the network blocked unless the user asked for this
+ * message's pictures. [rendered] is the sanitised document; without it [html] is wrapped as it is, which only demo mail
+ * does.
+ */
 @Composable
-fun HtmlBody(html: String, modifier: Modifier = Modifier) {
+fun HtmlBody(html: String, modifier: Modifier = Modifier, rendered: RenderedMail? = null, allowRemote: Boolean = false) {
     val text = MaterialTheme.colorScheme.onSurface.toArgb()
     val link = MaterialTheme.colorScheme.primary.toArgb()
     val zoom = (LocalDensity.current.fontScale * 100).toInt()
-    val document = remember(html, text, link) { wrapHtml(html, text, link) }
+    val document = rendered?.document ?: remember(html, text, link) { wrapHtml(html, text, link) }
     AndroidView(
         modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
@@ -60,6 +65,7 @@ fun HtmlBody(html: String, modifier: Modifier = Modifier) {
                 // Full width, as tall as the mail.
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 setBackgroundColor(Color.TRANSPARENT)
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.javaScriptEnabled = false
                 settings.blockNetworkLoads = true
                 settings.blockNetworkImage = true
@@ -71,6 +77,8 @@ fun HtmlBody(html: String, modifier: Modifier = Modifier) {
         },
         update = { view ->
             view.settings.textZoom = zoom
+            view.settings.blockNetworkLoads = !allowRemote
+            view.settings.blockNetworkImage = !allowRemote
             if (view.tag != document) {
                 view.tag = document
                 view.loadDataWithBaseURL(null, document, "text/html", "utf-8", null)
