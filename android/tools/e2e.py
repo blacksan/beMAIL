@@ -153,7 +153,7 @@ def fill(label, value, index=0):
     """Replaces what a field holds. The value must be free of characters the device's shell would read."""
     hide_keyboard()
     tap_node(scroll_to_field(label)[index], 1)
-    shell("input keyevent KEYCODE_MOVE_END " + " ".join(["KEYCODE_DEL"] * 40))
+    shell("input keyevent KEYCODE_MOVE_END " + " ".join(["KEYCODE_DEL"] * 40 + ["KEYCODE_FORWARD_DEL"] * 10))
     shell(f"input text '{value}'")
     time.sleep(1)
     hide_keyboard()
