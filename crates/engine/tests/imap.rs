@@ -532,3 +532,106 @@ fn files_are_private_and_one_engine_owns_them() {
     assert_eq!(std::fs::read_dir(s.data.0.join("mail")).unwrap().count(), 0);
     assert_eq!(dovecot.files("INBOX").len(), 1, "the server keeps its mail");
 }
+
+fn has(engine: &Engine, subject: &str) -> bool {
+    by_subject(engine, FolderRole::Inbox, subject).is_some()
+}
+
+#[test]
+fn a_background_app_checks_only_when_asked() {
+    let Some(dovecot) = dovecot() else { return };
+    let data = TempDir::new("data");
+    let secrets = Arc::new(MemorySecrets::default());
+    let smtp = Smtp::start();
+    let engine = open(
+        &data.0,
+        &secrets,
+        EngineOptions {
+            watch: false,
+            ..options()
+        },
+    );
+    let mut steps = Vec::new();
+    engine
+        .add_account_reporting(dovecot.settings(smtp.port), secret(), &mut |s| {
+            steps.push(s)
+        })
+        .unwrap();
+    assert_eq!(
+        steps,
+        [AddStep::Incoming, AddStep::Outgoing, AddStep::Saving]
+    );
+    assert!(engine.check(Duration::from_secs(60)).unwrap());
+
+    // With no IDLE connection, new mail waits to be asked for.
+    dovecot.deliver("INBOX", &mail("While away", "hello"));
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!has(&engine, "While away"));
+    let events = engine.events();
+    // Dovecot can take a second to notice files changed behind its back.
+    wait("the mail", || {
+        assert!(engine.check(Duration::from_secs(60)).unwrap());
+        has(&engine, "While away")
+    });
+    let new: Vec<MessageId> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|e| match e {
+            Event::MailChanged { new, .. } => Some(new),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(new.len(), 1, "{new:?}");
+
+    // Watching again, mail arrives by itself.
+    engine.set_watching(true);
+    up_to_date(&engine);
+    dovecot.deliver("INBOX", &mail("Watched", "hello"));
+    wait("IDLE", || has(&engine, "Watched"));
+    engine.set_watching(false);
+    assert!(engine.check(Duration::from_secs(60)).unwrap());
+}
+
+#[test]
+fn a_check_ends_when_the_server_is_down_and_sends_what_is_queued() {
+    let Some(mut dovecot) = dovecot() else { return };
+    let s = setup(
+        &dovecot,
+        EngineOptions {
+            watch: false,
+            ..options()
+        },
+    );
+    let draft = Draft {
+        id: None,
+        account: s.account,
+        kind: ComposeKind::New,
+        source: None,
+        to: vec![Address {
+            name: String::new(),
+            email: "bob@example.test".into(),
+        }],
+        cc: Vec::new(),
+        bcc: Vec::new(),
+        subject: "Queued".into(),
+        text: "hello".into(),
+        html: None,
+        attachments: Vec::new(),
+    };
+    s.engine.send(draft, 1).unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(s.engine.check(Duration::from_secs(60)).unwrap());
+    assert_eq!(s.smtp.sent().len(), 1);
+
+    dovecot.down();
+    assert!(s.engine.check(Duration::from_secs(60)).unwrap());
+    assert!(matches!(
+        s.engine.accounts().unwrap()[0].state,
+        SyncState::Offline { .. }
+    ));
+    dovecot.up();
+    assert!(s.engine.check(Duration::from_secs(60)).unwrap());
+    assert!(matches!(
+        s.engine.accounts().unwrap()[0].state,
+        SyncState::UpToDate { .. }
+    ));
+}

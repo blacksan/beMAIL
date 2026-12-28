@@ -10,7 +10,8 @@ use crate::mime;
 use crate::smtp::{self, Envelope, Outcome};
 use crate::store::{NewMessage, Placement, QueuedDraft, now};
 
-pub(crate) const INTERRUPTED: &str = "The connection was lost just as the message was being sent, so it may or may not have gone. Check before sending it again";
+/// The error of a message that may or may not have been sent.
+pub const INTERRUPTED: &str = "The connection was lost just as the message was being sent, so it may or may not have gone. Check before sending it again";
 /// A server that keeps saying "later" is given up on after this many tries.
 const MAX_REFUSALS: u32 = 20;
 

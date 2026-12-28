@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -31,6 +31,8 @@ pub struct EngineOptions {
     pub idle_refresh: Duration,
     /// Overrides every account's check interval.
     pub check_interval: Option<Duration>,
+    /// Whether to stay connected and check on a timer. See [`Engine::set_watching`].
+    pub watch: bool,
 }
 
 impl Default for EngineOptions {
@@ -42,9 +44,13 @@ impl Default for EngineOptions {
             retry_delay: Duration::from_secs(30),
             idle_refresh: Duration::from_secs(28 * 60),
             check_interval: None,
+            watch: true,
         }
     }
 }
+
+/// Long enough to mean "until woken".
+const IDLE_FOREVER: Duration = Duration::from_secs(365 * 24 * 3600);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -59,9 +65,37 @@ pub(crate) struct Signal {
     full: AtomicBool,
     mutex: Mutex<()>,
     condvar: Condvar,
+    /// Checks asked for, and the last of them that has been carried out.
+    asked: AtomicU64,
+    served: Mutex<u64>,
+    done: Condvar,
 }
 
 impl Signal {
+    /// Asks for a check of everything and returns its number.
+    fn ask(&self) -> u64 {
+        let number = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        self.full.store(true, Ordering::SeqCst);
+        self.notify();
+        number
+    }
+
+    /// A full check that began after request `number` has ended, well or not.
+    fn serve(&self, number: u64) {
+        let mut served = lock(&self.served);
+        *served = (*served).max(number);
+        self.done.notify_all();
+    }
+
+    fn wait_served(&self, number: u64, limit: Duration) -> bool {
+        let guard = lock(&self.served);
+        let (guard, _) = self
+            .done
+            .wait_timeout_while(guard, limit, |served| *served < number)
+            .unwrap_or_else(|e| e.into_inner());
+        *guard >= number
+    }
+
     fn notify(&self) {
         self.wake.store(true, Ordering::SeqCst);
         let _guard = lock(&self.mutex);
@@ -90,6 +124,22 @@ impl Worker {
     }
 }
 
+#[derive(Default)]
+struct Listeners {
+    senders: Vec<async_channel::Sender<Event>>,
+    /// What happened before anyone listened, for the first listener.
+    missed: Vec<Event>,
+    heard: bool,
+}
+
+/// How far [`Engine::add_account_reporting`] has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddStep {
+    Incoming,
+    Outgoing,
+    Saving,
+}
+
 pub(crate) struct Inner {
     pub store: Store,
     pub network: Network,
@@ -98,9 +148,8 @@ pub(crate) struct Inner {
     pub sender: Signal,
     secrets: Arc<dyn SecretStore>,
     install: String,
-    events: Mutex<Vec<async_channel::Sender<Event>>>,
-    /// Events from start-up, for the first listener.
-    missed: Mutex<Vec<Event>>,
+    events: Mutex<Listeners>,
+    watching: AtomicBool,
     states: Mutex<HashMap<AccountId, SyncState>>,
     notices: Mutex<HashMap<AccountId, String>>,
     workers: Mutex<HashMap<AccountId, Worker>>,
@@ -108,7 +157,14 @@ pub(crate) struct Inner {
 
 impl Inner {
     pub fn emit(&self, event: Event) {
-        lock(&self.events).retain(|s| s.try_send(event.clone()).is_ok());
+        let mut listeners = lock(&self.events);
+        if listeners.heard {
+            listeners
+                .senders
+                .retain(|s| s.try_send(event.clone()).is_ok());
+        } else if listeners.missed.len() < 1000 {
+            listeners.missed.push(event);
+        }
     }
 
     pub fn wake(&self, account: AccountId) {
@@ -212,6 +268,7 @@ impl Inner {
         let mut bodies: Vec<FolderId> = Vec::new();
         while !cancel.load(Ordering::SeqCst) {
             signal.wake.store(false, Ordering::SeqCst);
+            let asked = signal.asked.load(Ordering::SeqCst);
             let full = signal.full.swap(false, Ordering::SeqCst) || Instant::now() >= next_full;
             let mut notice = None;
             let touched = imap_sync::replay(&mut client, &self.store, id, &mut notice)?;
@@ -279,8 +336,14 @@ impl Inner {
             self.set_state(id, SyncState::UpToDate { at: now() });
             // Only a session that got this far resets the back-off.
             *connected = true;
+            if bodies.is_empty() {
+                signal.serve(asked);
+            }
             if signal.wake.load(Ordering::SeqCst) {
                 continue;
+            }
+            if !self.watching.load(Ordering::SeqCst) {
+                break;
             }
             let until_full = next_full.saturating_duration_since(Instant::now());
             let inbox = self
@@ -352,12 +415,14 @@ impl Inner {
                 return;
             };
             let mut connected = false;
+            let asked = signal.asked.load(Ordering::SeqCst);
             let result = if settings.kind == AccountKind::Pop3 {
                 signal.wake.store(false, Ordering::SeqCst);
                 signal.full.store(false, Ordering::SeqCst);
                 self.pop_check(id, &settings, cancel).map(|()| {
                     connected = true;
                     self.set_state(id, SyncState::UpToDate { at: now() });
+                    signal.serve(asked);
                 })
             } else {
                 self.imap_session(id, &settings, signal, cancel, &mut connected)
@@ -370,7 +435,10 @@ impl Inner {
                 offline_since = None;
             }
             match result {
-                Ok(()) => signal.wait(self.interval(&settings)),
+                Ok(()) if self.watching.load(Ordering::SeqCst) => {
+                    signal.wait(self.interval(&settings));
+                }
+                Ok(()) => signal.wait(IDLE_FOREVER),
                 Err(
                     e @ (Error::Auth
                     | Error::Tls { .. }
@@ -378,6 +446,7 @@ impl Inner {
                     | Error::Invalid { .. }),
                 ) => {
                     self.set_state(id, SyncState::Failed(e));
+                    signal.serve(signal.asked.load(Ordering::SeqCst));
                     // Trying again by itself could lock the account: wait to be asked.
                     while !signal.full.load(Ordering::SeqCst) && !cancel.load(Ordering::SeqCst) {
                         signal.wake.store(false, Ordering::SeqCst);
@@ -387,7 +456,12 @@ impl Inner {
                 Err(_) => {
                     let since = *offline_since.get_or_insert_with(now);
                     self.set_state(id, SyncState::Offline { since });
-                    let delay = Duration::from_secs((5u64 << failures.min(6)).min(300));
+                    signal.serve(signal.asked.load(Ordering::SeqCst));
+                    let delay = if self.watching.load(Ordering::SeqCst) {
+                        Duration::from_secs((5u64 << failures.min(6)).min(300))
+                    } else {
+                        IDLE_FOREVER
+                    };
                     failures += 1;
                     signal.wake.store(false, Ordering::SeqCst);
                     signal.wait(delay);
@@ -419,7 +493,7 @@ impl Engine {
             options.resolve.clone(),
             options.network_timeout,
         )?;
-        let missed = store
+        let missed: Vec<Event> = store
             .recover_sending(sender::INTERRUPTED)?
             .into_iter()
             .map(|(account, subject)| Event::SendFailed {
@@ -430,6 +504,7 @@ impl Engine {
             .collect();
         store.clean_outbox_files()?;
         let install = store.install_id()?;
+        let watching = AtomicBool::new(options.watch);
         let inner = Arc::new(Inner {
             store,
             network,
@@ -438,8 +513,11 @@ impl Engine {
             sender: Signal::default(),
             secrets,
             install,
-            events: Mutex::default(),
-            missed: Mutex::new(missed),
+            events: Mutex::new(Listeners {
+                missed,
+                ..Listeners::default()
+            }),
+            watching,
             states: Mutex::default(),
             notices: Mutex::default(),
             workers: Mutex::default(),
@@ -502,6 +580,93 @@ impl Engine {
     /// refused. Cleared by reading it.
     pub fn take_notice(&self, account: AccountId) -> Option<String> {
         lock(&self.inner.notices).remove(&account)
+    }
+
+    /// Stays connected (IDLE) and checks on a timer while `true`. While `false`, for an
+    /// app in the background, connections are closed once there is nothing left to do;
+    /// queued changes and mail still go out, and `sync` and `check` still work.
+    /// Turning it on checks everything at once.
+    pub fn set_watching(&self, watching: bool) {
+        if self.inner.watching.swap(watching, Ordering::SeqCst) == watching {
+            return;
+        }
+        for w in lock(&self.inner.workers).values() {
+            if watching {
+                w.signal.ask();
+            } else {
+                w.signal.notify();
+            }
+        }
+    }
+
+    /// Checks every account and waits, up to `limit`, until each has finished (or failed)
+    /// and nothing due is left in the outbox. `false` if time ran out.
+    pub fn check(&self, limit: Duration) -> Result<bool> {
+        let until = Instant::now() + limit;
+        let asked: Vec<(Arc<Signal>, u64)> = lock(&self.inner.workers)
+            .values()
+            .map(|w| (w.signal.clone(), w.signal.ask()))
+            .collect();
+        self.inner.store.hurry_retries()?;
+        self.inner.sender.notify();
+        let mut finished = true;
+        for (signal, number) in asked {
+            let left = until.saturating_duration_since(Instant::now());
+            finished &= signal.wait_served(number, left);
+        }
+        while self.inner.store.outbox_busy()? {
+            if Instant::now() >= until {
+                return Ok(false);
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(finished)
+    }
+
+    /// [`MailService::add_account`], saying what it is doing.
+    pub fn add_account_reporting(
+        &self,
+        settings: AccountSettings,
+        secret: Secret,
+        step: &mut dyn FnMut(AddStep),
+    ) -> Result<AccountId> {
+        self.sign_in(&settings, &secret, step)?;
+        step(AddStep::Saving);
+        let id = self.inner.store.insert_account(&settings)?;
+        if let Err(e) = self.inner.secrets.set(&self.inner.secret_key(id), &secret) {
+            self.inner.store.delete_account(id)?;
+            return Err(e);
+        }
+        self.start(id)?;
+        self.inner.emit(Event::AccountsChanged);
+        Ok(id)
+    }
+
+    fn sign_in(
+        &self,
+        settings: &AccountSettings,
+        secret: &Secret,
+        step: &mut dyn FnMut(AddStep),
+    ) -> Result<()> {
+        Self::validate(settings)?;
+        let inner = &self.inner;
+        let creds = Credentials::password(&settings.username, secret)?;
+        let cancel = inner.stop.clone();
+        step(AddStep::Incoming);
+        if settings.kind == AccountKind::Pop3 {
+            pop3::check(&inner.network, &settings.incoming, cancel.clone(), &creds)?;
+        } else {
+            Client::connect(
+                &inner.network,
+                &settings.incoming,
+                cancel.clone(),
+                &creds,
+                inner.store.dir.join("tmp"),
+            )?
+            .logout();
+        }
+        step(AddStep::Outgoing);
+        smtp::check(&inner.network, &settings.outgoing, cancel, &creds)
     }
 
     fn changed(&self, accounts: Vec<AccountId>) {
@@ -584,17 +749,19 @@ impl Drop for Engine {
         if let Some(t) = self.sender.take() {
             let _ = t.join();
         }
-        lock(&self.inner.events).clear();
+        lock(&self.inner.events).senders.clear();
     }
 }
 
 impl MailService for Engine {
     fn events(&self) -> async_channel::Receiver<Event> {
         let (sender, receiver) = async_channel::unbounded();
-        for event in lock(&self.inner.missed).drain(..) {
+        let mut listeners = lock(&self.inner.events);
+        listeners.heard = true;
+        for event in listeners.missed.drain(..) {
             let _ = sender.try_send(event);
         }
-        lock(&self.inner.events).push(sender);
+        listeners.senders.push(sender);
         receiver
     }
 
@@ -628,35 +795,11 @@ impl MailService for Engine {
     }
 
     fn test_account(&self, settings: &AccountSettings, secret: &Secret) -> Result<()> {
-        Self::validate(settings)?;
-        let inner = &self.inner;
-        let creds = Credentials::password(&settings.username, secret)?;
-        let cancel = inner.stop.clone();
-        if settings.kind == AccountKind::Pop3 {
-            pop3::check(&inner.network, &settings.incoming, cancel.clone(), &creds)?;
-        } else {
-            Client::connect(
-                &inner.network,
-                &settings.incoming,
-                cancel.clone(),
-                &creds,
-                inner.store.dir.join("tmp"),
-            )?
-            .logout();
-        }
-        smtp::check(&inner.network, &settings.outgoing, cancel, &creds)
+        self.sign_in(settings, secret, &mut |_| {})
     }
 
     fn add_account(&self, settings: AccountSettings, secret: Secret) -> Result<AccountId> {
-        self.test_account(&settings, &secret)?;
-        let id = self.inner.store.insert_account(&settings)?;
-        if let Err(e) = self.inner.secrets.set(&self.inner.secret_key(id), &secret) {
-            self.inner.store.delete_account(id)?;
-            return Err(e);
-        }
-        self.start(id)?;
-        self.inner.emit(Event::AccountsChanged);
-        Ok(id)
+        self.add_account_reporting(settings, secret, &mut |_| {})
     }
 
     fn update_account(
@@ -725,8 +868,7 @@ impl MailService for Engine {
     fn sync(&self, account: Option<AccountId>) -> Result<()> {
         for (id, w) in lock(&self.inner.workers).iter() {
             if account.is_none_or(|a| a == *id) {
-                w.signal.full.store(true, Ordering::SeqCst);
-                w.signal.notify();
+                w.signal.ask();
             }
         }
         self.inner.store.hurry_retries()?;

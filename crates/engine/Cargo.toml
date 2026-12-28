@@ -19,16 +19,13 @@ mail-parser = { version = "1", features = ["full_encoding"] }
 roxmltree = "0.21"
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 sha2 = "0.11"
 thiserror = "2"
 zeroize = "1"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-rustls-platform-verifier = "0.7"
 keyring = { version = "4.2", optional = true }
-
-[target.'cfg(target_os = "android")'.dependencies]
-webpki-roots = "1"
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

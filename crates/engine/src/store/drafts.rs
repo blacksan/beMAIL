@@ -359,6 +359,17 @@ impl Store {
         })
     }
 
+    /// Whether mail is on its way out right now.
+    pub fn outbox_busy(&self) -> Result<bool> {
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM drafts WHERE state=2 OR (state=1 AND send_at<=?1))",
+                [super::now()],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
     /// Makes queued mail due now, such as when the user asks for a sync.
     pub fn hurry_retries(&self) -> Result<()> {
         self.write(|tx| {

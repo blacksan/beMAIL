@@ -16,7 +16,8 @@ mod smtp;
 mod store;
 
 pub use api::*;
-pub use engine::{Engine, EngineOptions};
+pub use engine::{AddStep, Engine, EngineOptions};
 #[cfg(all(feature = "keychain", not(target_os = "android")))]
 pub use secrets::KeychainSecrets;
 pub use secrets::MemorySecrets;
+pub use sender::INTERRUPTED as SEND_INTERRUPTED;
