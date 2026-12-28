@@ -9,6 +9,11 @@ on:
     tags: ["android-v*"]
     paths: ["android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (e.g. 0.1.0-demo). Leave empty for a test build.
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -26,7 +31,7 @@ jobs:
         working-directory: android
     env:
       VERSION_CODE: ${{ github.run_number }}
-      TAG: ${{ startsWith(github.ref, 'refs/tags/android-v') && github.ref_name || '' }}
+      RELEASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/android-v') && github.ref_name || inputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,7 +62,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -o pipefail
-          export VERSION_NAME="${TAG#android-v}"
+          export VERSION_NAME="${RELEASE_VERSION#android-v}"
           gradle testDebugUnitTest :app:lintRelease :app:assembleRelease --continue --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"
 
       - name: Explain the failure
@@ -111,7 +116,7 @@ jobs:
   # Publishes the APK that passed the emulator test.
   release:
     needs: [build, smoke]
-    if: startsWith(github.ref, 'refs/tags/android-v')
+    if: startsWith(github.ref, 'refs/tags/android-v') || (github.ref == 'refs/heads/main' && inputs.version != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -125,9 +130,11 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/android-v') && github.ref_name || inputs.version }}
         run: |
-          version="${TAG#android-v}"
+          version="${RELEASE_VERSION#android-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]] || { echo "::error::'$version' is not a version"; exit 1; }
+          TAG="android-v$version"
           mv apk/app-release.apk "beMAIL-$version.apk"
           sha256sum "beMAIL-$version.apk" > "beMAIL-$version.apk.sha256"
           notes="android/release-notes/$version.md"
@@ -135,7 +142,7 @@ jobs:
           flags=()
           case "$version" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" "beMAIL-$version.apk" "beMAIL-$version.apk.sha256" \
-            --verify-tag --title "beMAIL for Android $version" --notes-file "$notes" "${flags[@]}"
+            --target "$GITHUB_SHA" --title "beMAIL for Android $version" --notes-file "$notes" "${flags[@]}"
 
   # Artifacts cannot be fetched from everywhere, so pull requests also get the pictures on a branch of their own.
   screenshots:
