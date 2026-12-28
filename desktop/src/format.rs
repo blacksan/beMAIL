@@ -74,9 +74,17 @@ pub fn colour(address: &Address) -> u32 {
     const COLOURS: [u32; 8] = [
         0x5B3FA8, 0x14606B, 0x8A2D3B, 0x3E5A2A, 0x2B3A67, 0x4A2E1F, 0x5C2450, 0x1F3B57,
     ];
-    let hash = address.email.bytes().fold(2_166_136_261u32, |h, b| {
+    // The made-up people of the demo wear the colours of the design.
+    if let Some(colour) = crate::demo::colour(address) {
+        return colour;
+    }
+    let mut hash = address.email.bytes().fold(2_166_136_261u32, |h, b| {
         (h ^ u32::from(b.to_ascii_lowercase())).wrapping_mul(16_777_619)
     });
+    // Mixed once more: similar addresses otherwise land on the same few colours.
+    hash = (hash ^ (hash >> 16)).wrapping_mul(0x85eb_ca6b);
+    hash = (hash ^ (hash >> 13)).wrapping_mul(0xc2b2_ae35);
+    hash ^= hash >> 16;
     COLOURS[hash as usize % COLOURS.len()]
 }
 

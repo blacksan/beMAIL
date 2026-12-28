@@ -6,8 +6,8 @@ use std::time::Duration;
 use bemail_engine::{AccountId, DraftId, FolderId, FolderRole, MessageId};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, MouseButton, Pixels, Point, Role, SharedString, Window, anchored,
-    deferred, div, px,
+    AnyElement, Bounds, Context, Div, MouseButton, Pixels, Point, Role, SharedString, Size, Window,
+    anchored, deferred, div, point, px, size,
 };
 
 use super::ops::Target;
@@ -28,6 +28,8 @@ pub enum MenuAction {
     Role(FolderRole),
     Delete,
     DeleteDraft(DraftId),
+    /// An account that did not fit in the filter row.
+    Chip(AccountId),
 }
 
 pub struct MenuItem {
@@ -48,6 +50,8 @@ pub enum Overlay {
         at: Point<Pixels>,
         items: Vec<MenuItem>,
         highlighted: usize,
+        /// The menu lies over the web view, which therefore has to go.
+        covers_page: bool,
     },
     Confirm {
         title: SharedString,
@@ -96,6 +100,35 @@ impl Toast {
     }
 }
 
+const MENU_WIDTH: f32 = 232.;
+/// Around the edges of the window.
+const MENU_MARGIN: f32 = 12.;
+
+fn menu_place(
+    at: Point<Pixels>,
+    items: usize,
+    viewport: Size<Pixels>,
+    page: Bounds<Pixels>,
+) -> (Point<Pixels>, bool) {
+    let width = px(MENU_WIDTH);
+    let height = px(items as f32 * 40. + 14.).min(viewport.height - px(32.));
+    let margin = px(MENU_MARGIN);
+    let y = at.y.min(viewport.height - margin - height).max(margin);
+    let fit = |x: Pixels| x.min(viewport.width - margin - width).max(margin);
+    // Until the page has been laid out its place is unknown, so assume the worst.
+    let covers = |x: Pixels| {
+        page.size.width <= px(0.) || Bounds::new(point(x, y), size(width, height)).intersects(&page)
+    };
+    let right = fit(at.x);
+    let left = fit(at.x - width);
+    let x = if covers(right) && !covers(left) {
+        left
+    } else {
+        right
+    };
+    (point(x, y), covers(x))
+}
+
 impl Mail {
     pub fn open_menu(
         &mut self,
@@ -107,13 +140,30 @@ impl Mail {
         if items.is_empty() {
             return;
         }
+        let (at, covers_page) = self.place_menu(at, items.len(), window, cx);
         self.overlay = Some(Overlay::Menu {
             at,
             items,
             highlighted: 0,
+            covers_page,
         });
         window.focus(&self.overlay_focus, cx);
         cx.notify();
+    }
+
+    /// Where the menu goes, kept off the web view if either side of the pointer allows,
+    /// and whether it still lies over it.
+    fn place_menu(
+        &self,
+        at: Point<Pixels>,
+        items: usize,
+        window: &Window,
+        cx: &gpui_kit::App,
+    ) -> (Point<Pixels>, bool) {
+        let Some(page) = self.webview.as_ref().map(|view| view.read(cx).bounds()) else {
+            return (at, false);
+        };
+        menu_place(at, items, window.viewport_size(), page)
     }
 
     /// The right-click menu of a message row.
@@ -289,6 +339,7 @@ impl Mail {
             }
             MenuAction::Star => self.toggle_star(cx),
             MenuAction::MoveMenu => self.open_move_menu(at, window, cx),
+            MenuAction::Chip(id) => self.set_chip(super::Chip::Account(id), cx),
             MenuAction::Folder(folder) => {
                 let ids = self.selected_ids();
                 self.move_messages(ids, Target::Folder(folder), window, cx);
@@ -380,7 +431,7 @@ impl Mail {
         let t = self.theme;
         let mut layers = Vec::new();
         // In the mail screen the toast sits in the list column, clear of the web view.
-        if self.screen != super::Screen::Mail
+        if (self.screen != super::Screen::Mail || self.accounts.is_empty())
             && let Some(toast) = self.toast_view(cx)
         {
             layers.push(
@@ -398,6 +449,7 @@ impl Mail {
                 at,
                 items,
                 highlighted,
+                ..
             }) => {
                 let rows = items.iter().enumerate().map(|(ix, item)| {
                     let on = ix == *highlighted;
@@ -439,7 +491,7 @@ impl Mail {
                         cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
                     )
                     .occlude()
-                    .w(px(232.))
+                    .w(px(MENU_WIDTH))
                     .max_h(window.viewport_size().height - px(32.))
                     .overflow_y_scroll()
                     .p(px(6.))
@@ -529,5 +581,25 @@ impl Mail {
             }
         }
         layers
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menus_keep_off_the_page_when_they_can() {
+        let viewport = size(px(1440.), px(900.));
+        let page = Bounds::new(point(px(720.), px(312.)), size(px(680.), px(470.)));
+        // Over the list: untouched.
+        let at = point(px(100.), px(400.));
+        assert_eq!(menu_place(at, 5, viewport, page), (at, false));
+        // Near the page: opens to the left of the pointer instead.
+        let at = point(px(620.), px(245.));
+        let (placed, covers) = menu_place(at, 10, viewport, page);
+        assert_eq!((placed.x, covers), (px(388.), false));
+        // In the middle of the page there is no way round it.
+        assert!(menu_place(point(px(1100.), px(400.)), 5, viewport, page).1);
     }
 }

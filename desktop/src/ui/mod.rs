@@ -1019,7 +1019,13 @@ impl Mail {
     /// while nothing needs to be on top of it.
     pub fn web_wanted(&self) -> bool {
         self.screen == Screen::Mail
-            && self.overlay.is_none()
+            && matches!(
+                self.overlay,
+                None | Some(Overlay::Menu {
+                    covers_page: false,
+                    ..
+                })
+            )
             && self.selection.len() <= 1
             && self.message.is_some()
             && matches!(self.content, Content::Web { .. })
@@ -1201,13 +1207,18 @@ impl Render for Mail {
                 d.px(px(16.)).pt(px(4.)).pb(px(16.))
             }
         });
+        // A toast gets a strip of its own on the other screens, so it covers nothing there.
+        let body = body.when(
+            self.toast.is_some() && (self.screen != Screen::Mail || first_run),
+            |d| d.pb(px(88.)),
+        );
         let body = if first_run {
             body.child(self.accounts_view.clone())
         } else {
             let body = body.child(self.navigation(cx));
             match self.screen {
                 Screen::Mail => body
-                    .child(self.list_column(cx))
+                    .child(self.list_column(window, cx))
                     .child(self.reader(window, cx)),
                 Screen::Accounts => body.child(self.accounts_view.clone()),
                 Screen::Settings => body.child(self.settings_screen(cx)),

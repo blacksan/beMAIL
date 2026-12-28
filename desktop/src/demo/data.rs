@@ -600,3 +600,23 @@ pub(super) fn outgoing(state: &mut State, from: &AccountSettings, draft: &Draft)
     }
     id
 }
+
+/// The avatar colours `design/mock_gen.py` gives these people.
+pub fn colour(address: &Address) -> Option<u32> {
+    // Every demo address is in a domain reserved for examples.
+    let demo = [".com", ".org", ".net"]
+        .iter()
+        .any(|end| address.email.ends_with(&format!("example{end}")));
+    let colour = match address.name.as_str() {
+        "Achieng Otieno" | "Ines Duarte" => 0x5B3FA8,
+        "Daniel Mwangi" | "Samuel Kiprono" => 0x14606B,
+        "Harbour Books" | "Peter Njoroge" => 0x8A2D3B,
+        "Leila Hassan" | "Garden Club" => 0x3E5A2A,
+        "Tom\u{e1}s Rivera" => 0x2B3A67,
+        "Northline Rail" | "Studio Nine" => 0x4A2E1F,
+        "Wanjiru Kamau" => 0x5C2450,
+        "Print Room" | "City Library" => 0x1F3B57,
+        _ => return None,
+    };
+    demo.then_some(colour)
+}

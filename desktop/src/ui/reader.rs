@@ -410,7 +410,7 @@ impl Mail {
             .child(div().flex_1().min_w_0().child(text))
     }
 
-    fn html_body(&self, m: &Message, cx: &mut Context<Self>) -> Div {
+    fn html_body(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let column = div().flex_1().min_h_0().flex().flex_col().gap(px(10.));
         // HTML mail keeps its light sheet in the dark theme.
@@ -435,12 +435,9 @@ impl Mail {
                 .child(if self.web_wanted() {
                     sheet.children(self.webview.clone())
                 } else {
-                    // Something is open above; the page is stood in for by its text.
+                    // Something is open above. A blank sheet in the page's own white stands
+                    // in for it; redrawn text would jump.
                     sheet
-                        .p(px(14.))
-                        .text_color(gpui_kit::black())
-                        .text_size(px(15.))
-                        .child(m.text.chars().take(2000).collect::<String>())
                 }),
             _ => column,
         }
@@ -544,7 +541,7 @@ impl Mail {
                 });
                 shell
                     .child(heading)
-                    .child(self.html_body(&m, cx))
+                    .child(self.html_body(cx))
                     .children(footer)
                     .into_any_element()
             }

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use bemail_engine::*;
 
-pub use data::HOSTILE_SUBJECT;
+pub use data::{HOSTILE_SUBJECT, colour};
 
 #[derive(Clone, Default)]
 pub struct Options {

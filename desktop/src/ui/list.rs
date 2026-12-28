@@ -3,11 +3,11 @@
 
 use std::ops::Range;
 
-use bemail_engine::{Draft, MessageRow, SyncState};
+use bemail_engine::{AccountId, Draft, MessageRow, SyncState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Div, MouseButton, MouseDownEvent, Role, SharedString, Stateful, Window,
-    div, px, uniform_list,
+    AnyElement, ClickEvent, Context, Div, Font, MouseButton, MouseDownEvent, Role, SharedString,
+    Stateful, TextRun, Window, div, px, uniform_list,
 };
 
 use super::chrome::{DragLabel, Dragged};
@@ -116,33 +116,80 @@ impl Mail {
         banners
     }
 
-    fn chips(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// All, Unread and as many accounts as fit; the rest sit behind "More". The row never
+    /// scrolls or clips.
+    fn chips(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
-        let mut chips = vec![
+        let measure = |label: &SharedString| {
+            let run = TextRun {
+                len: label.len(),
+                font: Font {
+                    weight: SEMIBOLD,
+                    ..gpui_kit::font(crate::FONT)
+                },
+                color: t.ink,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line = window
+                .text_system()
+                .shape_line(label.clone(), px(14.), &[run], None);
+            // Padding and border, as `chip` draws them.
+            f32::from(line.width()) + 30.
+        };
+        let fixed = [
             (Chip::All, SharedString::from("All")),
             (Chip::Unread, "Unread".into()),
         ];
-        chips.extend(
-            self.accounts
-                .iter()
-                .map(|a| (Chip::Account(a.id), a.settings.name.clone().into())),
-        );
+        let accounts: Vec<(AccountId, SharedString)> = self
+            .accounts
+            .iter()
+            .map(|a| (a.id, a.settings.name.clone().into()))
+            .collect();
+        let widths: Vec<f32> = accounts.iter().map(|(_, name)| measure(name)).collect();
+        let taken: f32 = fixed.iter().map(|(_, label)| measure(label) + GAP).sum();
+        let selected = match self.chip {
+            Chip::Account(id) => accounts.iter().position(|(a, _)| *a == id),
+            _ => None,
+        };
+        let shown = fit(&widths, width - taken, measure(&"More".into()), selected);
+        let more: Vec<(AccountId, SharedString)> = accounts
+            .iter()
+            .enumerate()
+            .filter(|(ix, _)| !shown.contains(ix))
+            .map(|(_, account)| account.clone())
+            .collect();
+        let chips = fixed.into_iter().chain(shown.iter().map(|&ix| {
+            let (id, name) = accounts[ix].clone();
+            (Chip::Account(id), name)
+        }));
         div()
-            .id("chips")
             .flex_none()
             .flex()
-            .gap(px(8.))
-            // Room for the focus ring, which scrolling would otherwise clip.
-            .p(px(2.))
-            .m(px(-2.))
-            .overflow_x_scroll()
-            .children(chips.into_iter().enumerate().map(|(ix, (value, label))| {
+            .gap(px(GAP))
+            .children(chips.enumerate().map(|(ix, (value, label))| {
                 chip(&t, ("chip", ix), label, self.chip == value)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_chip(value, cx)))
             }))
+            .when(!more.is_empty(), |d| {
+                d.child(chip(&t, "chip-more", "More", false).on_click(cx.listener(
+                    move |this, event: &ClickEvent, window, cx| {
+                        let items = more
+                            .iter()
+                            .map(|(id, name)| MenuItem {
+                                label: name.clone(),
+                                icon: "accounts",
+                                action: MenuAction::Chip(*id),
+                            })
+                            .collect();
+                        this.open_menu(event.position(), items, window, cx);
+                    },
+                )))
+            })
     }
 
-    pub(super) fn list_column(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn list_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let header = bar(&t)
             .h(px(68.))
@@ -218,7 +265,9 @@ impl Mail {
             // macOS has no title bar, so the search sits here.
             .when(self.layout == Layout::Mac, |d| d.child(self.search_field()))
             .children(self.banners(cx))
-            .when(self.view != View::Drafts, |d| d.child(self.chips(cx)))
+            .when(self.view != View::Drafts, |d| {
+                d.child(self.chips(width, window, cx))
+            })
             .child(
                 card(&t)
                     .flex_1()
@@ -483,5 +532,46 @@ impl Mail {
                     }),
                 )
             })
+    }
+}
+
+const GAP: f32 = 8.;
+
+/// Which of the chips of these widths go in `room`. If not all do, space is kept for the
+/// "More" chip, and the selected one is always among those shown.
+fn fit(widths: &[f32], room: f32, more: f32, selected: Option<usize>) -> Vec<usize> {
+    if widths.iter().map(|w| w + GAP).sum::<f32>() <= room + GAP {
+        return (0..widths.len()).collect();
+    }
+    let mut left = room - more;
+    let mut shown: Vec<usize> = Vec::new();
+    if let Some(ix) = selected {
+        left -= widths[ix] + GAP;
+        shown.push(ix);
+    }
+    for (ix, width) in widths.iter().enumerate() {
+        if Some(ix) == selected {
+            continue;
+        }
+        if width + GAP > left {
+            break;
+        }
+        left -= width + GAP;
+        shown.push(ix);
+    }
+    shown.sort_unstable();
+    shown
+}
+
+#[cfg(test)]
+mod chip_tests {
+    use super::fit;
+
+    #[test]
+    fn what_does_not_fit_goes_behind_more() {
+        let widths = [80., 60., 70., 110.];
+        assert_eq!(fit(&widths, 400., 60., None), [0, 1, 2, 3]);
+        assert_eq!(fit(&widths, 220., 60., None), [0, 1]);
+        assert_eq!(fit(&widths, 280., 60., Some(3)), [0, 3]);
     }
 }
