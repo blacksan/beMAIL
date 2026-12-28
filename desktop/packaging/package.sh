@@ -31,7 +31,7 @@ Maintainer: beMAIL <noreply@users.noreply.github.com>
 Section: mail
 Priority: optional
 Depends: libwebkit2gtk-4.1-0, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libfontconfig1, libvulkan1
-Recommends: mesa-vulkan-drivers
+Recommends: mesa-vulkan-drivers, gnome-keyring | kwalletmanager
 Description: beMAIL email app
  Reads and writes email.
 CONTROL

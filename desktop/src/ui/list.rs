@@ -81,6 +81,9 @@ impl Mail {
                 .child(div().flex_1().min_w_0().child(text))
         };
         let mut banners = Vec::new();
+        if let Some(warning) = &self.warning {
+            banners.push(banner("warning".into(), warning.clone()));
+        }
         if self
             .accounts
             .iter()
@@ -113,7 +116,36 @@ impl Mail {
                 );
             }
         }
+        for account in &self.accounts {
+            let Some(notice) = self.notices.get(&account.id) else {
+                continue;
+            };
+            let id = account.id;
+            banners.push(
+                banner(
+                    format!("notice-{id}").into(),
+                    format!("{}: {notice}", account.settings.name),
+                )
+                .child(
+                    button(&t, ("dismiss", id as u64), "Dismiss this notice")
+                        .font_weight(SEMIBOLD)
+                        .text_color(t.pri)
+                        .child("OK")
+                        .on_click(cx.listener(move |this, _, _, cx| this.dismiss_notice(id, cx))),
+                ),
+            );
+        }
         banners
+    }
+
+    fn dismiss_notice(&mut self, id: AccountId, cx: &mut Context<Self>) {
+        self.notices.remove(&id);
+        let notices = self.notices.clone();
+        self.accounts_view.update(cx, |view, cx| {
+            view.notices = notices;
+            cx.notify();
+        });
+        cx.notify();
     }
 
     /// All, Unread and as many accounts as fit; the rest sit behind "More". The row never
@@ -248,7 +280,9 @@ impl Mail {
                 .into_any_element()
         };
 
-        let width = if self.layout == Layout::Windows {
+        let width = if super::narrow(self.layout, window) {
+            320.
+        } else if self.layout == Layout::Windows {
             if self.folder_pane { 360. } else { 430. }
         } else {
             392.
@@ -500,8 +534,13 @@ impl Mail {
         } else {
             draft.subject.clone()
         };
-        let preview = draft.text.split_whitespace().collect::<Vec<_>>().join(" ");
         let id = draft.id;
+        // Why it came back says more than how it starts.
+        let failed = id.and_then(|id| self.draft_errors.get(&id).cloned());
+        let preview = match &failed {
+            Some(error) => format!("Not sent: {error}"),
+            None => draft.text.split_whitespace().collect::<Vec<_>>().join(" "),
+        };
         let one_line = || div().w_full().truncate();
         self.row_frame(ix, false, format!("Draft. {to}, {subject}"))
             .child(disc("draft", t.pri, 46.))
@@ -514,7 +553,7 @@ impl Mail {
                     .child(
                         one_line()
                             .text_size(px(13.))
-                            .text_color(t.mut_)
+                            .text_color(if failed.is_some() { t.err } else { t.mut_ })
                             .child(preview),
                     ),
             )

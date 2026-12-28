@@ -297,11 +297,13 @@ async fn overlays(driver: &Driver, report: &mut Report, cx: &mut AsyncApp) -> Re
     }
 
     driver.update(cx, |m, window, cx| {
-        m.open_move_menu(
-            gpui_kit::point(gpui_kit::px(400.), gpui_kit::px(80.)),
-            window,
-            cx,
-        )
+        // Over the middle of the page, so the menu cannot keep off it.
+        let at = m
+            .webview
+            .as_ref()
+            .map(|view| view.read(cx).bounds().center())
+            .unwrap_or_default();
+        m.open_move_menu(at, window, cx)
     })?;
     driver.next_frame(cx).await?;
     sleep(cx, 100).await;

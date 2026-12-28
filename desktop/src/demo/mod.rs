@@ -46,6 +46,11 @@ struct State {
     files: HashMap<AttachmentId, Vec<u8>>,
     drafts: BTreeMap<DraftId, Draft>,
     queued: BTreeMap<DraftId, Queued>,
+    /// Why drafts came back from the outbox.
+    failures: BTreeMap<DraftId, String>,
+    /// Messages whose text is "not downloaded yet".
+    #[cfg(test)]
+    unavailable: std::collections::HashSet<MessageId>,
     listeners: Vec<async_channel::Sender<Event>>,
     next_id: i64,
     checked: bool,
@@ -160,6 +165,25 @@ pub struct DemoService {
     options: Options,
 }
 
+impl crate::service::AppService for DemoService {
+    fn draft_error(&self, id: DraftId) -> Result<Option<String>> {
+        Ok(self.state().failures.get(&id).cloned())
+    }
+
+    fn outbox_draft(&self, id: MessageId) -> Option<DraftId> {
+        let state = self.state();
+        state
+            .queued
+            .iter()
+            .find(|(_, queued)| queued.message == id)
+            .map(|(draft, _)| *draft)
+    }
+
+    fn take_notice(&self, _: AccountId) -> Option<String> {
+        None
+    }
+}
+
 impl DemoService {
     pub fn new(options: Options) -> Self {
         let mut state = State::default();
@@ -180,6 +204,16 @@ impl DemoService {
 
     fn network(&self) {
         std::thread::sleep(self.options.latency);
+    }
+
+    #[cfg(test)]
+    pub fn set_available(&self, id: MessageId, available: bool) {
+        let mut state = self.state();
+        if available {
+            state.unavailable.remove(&id);
+        } else {
+            state.unavailable.insert(id);
+        }
     }
 
     /// Delivers a new message, as a check of the server might.
@@ -210,10 +244,12 @@ impl DemoService {
         if bounced {
             state.messages.remove(&queued.message);
             state.drafts.insert(id, queued.draft);
+            let error = Error::Server("the recipient was refused".into());
+            state.failures.insert(id, error.to_string());
             state.emit(Event::SendFailed {
                 account,
                 subject,
-                error: Error::Server("the recipient was refused".into()),
+                error,
             });
         } else {
             let sent = state.folder_for(account, FolderRole::Sent);
@@ -496,6 +532,13 @@ impl MailService for DemoService {
     }
 
     fn message(&self, id: MessageId) -> Result<Message> {
+        #[cfg(test)]
+        if self.state().unavailable.contains(&id) {
+            return Err(Error::Connect {
+                host: "imap.example.com".into(),
+                reason: "no answer".into(),
+            });
+        }
         self.state()
             .messages
             .get(&id)
@@ -602,6 +645,7 @@ impl MailService for DemoService {
             None => state.id(),
         };
         draft.id = Some(id);
+        state.failures.remove(&id);
         state.drafts.insert(id, draft);
         state.emit(Event::DraftsChanged);
         Ok(id)
@@ -630,6 +674,7 @@ impl MailService for DemoService {
             };
             draft.id = Some(id);
             state.drafts.remove(&id);
+            state.failures.remove(&id);
             let message = data::outgoing(&mut state, &settings, &draft);
             let account = draft.account;
             state.queued.insert(id, Queued { draft, message });

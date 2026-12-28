@@ -256,3 +256,71 @@ fn a_mail_link_given_at_launch_opens_the_editor(cx: &mut TestAppContext) {
     });
     app.wait(cx, "editor", |m| !m.composers.is_empty());
 }
+
+#[gpui_kit::test]
+fn mail_not_downloaded_shows_its_header_and_can_be_retried(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "list", |m| m.message.is_some() && m.ids.len() > 1);
+    let id = app.update(cx, |m, _, _| m.ids[1]);
+    app.service.set_available(id, false);
+    app.update(cx, |m, window, cx| {
+        m.selection
+            .click(&m.ids.clone(), id, crate::selection::Click::One);
+        m.open(id, window, cx);
+    });
+    app.wait(cx, "header", |m| {
+        m.missing.as_ref().is_some_and(|(row, _)| row.id == id)
+    });
+    app.update(cx, |m, _, _| {
+        assert!(m.message.is_none());
+        assert_eq!(m.selected_ids(), [id], "it can still be filed");
+    });
+    app.service.set_available(id, true);
+    app.update(cx, |m, window, cx| m.open(id, window, cx));
+    app.wait(cx, "text", |m| {
+        m.missing.is_none() && m.message.as_ref().is_some_and(|x| x.row.id == id)
+    });
+}
+
+#[gpui_kit::test]
+fn mail_waiting_to_be_sent_can_only_be_cancelled(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "first message", |m| {
+        m.message.is_some() && !m.accounts.is_empty()
+    });
+    app.update(cx, |m, window, cx| {
+        m.settings.undo_send_seconds = 30;
+        m.quick.update(cx, |quick, cx| {
+            quick.set_value("Later.", window, cx);
+        });
+        m.send_quick(window, cx);
+        m.set_view(View::Outbox, cx);
+    });
+    app.wait(cx, "outbox", |m| !m.view_pending() && m.ids.len() == 1);
+    app.update(cx, |m, window, cx| {
+        let id = m.ids[0];
+        m.selection
+            .click(&m.ids.clone(), id, crate::selection::Click::One);
+        m.open(id, window, cx);
+    });
+    app.wait(cx, "queued message", |m| m.waiting().is_some());
+    let draft = app.update(cx, |m, window, cx| {
+        assert!(m.selected_ids().is_empty(), "no filing or deleting it");
+        m.open_context_menu(
+            m.ids[0],
+            gpui_kit::point(gpui_kit::px(5.), gpui_kit::px(5.)),
+            window,
+            cx,
+        );
+        assert!(matches!(&m.overlay, Some(Overlay::Menu { items, .. }) if items.len() == 1));
+        m.close_overlay(window, cx);
+        m.waiting().expect("queued")
+    });
+    let before = app.update(cx, |m, _, cx| {
+        m.cancel_waiting(draft, cx);
+        m.drafts.len()
+    });
+    app.wait(cx, "draft back", |m| {
+        m.ids.is_empty() && m.drafts.len() == before + 1
+    });
+}

@@ -192,6 +192,9 @@ pub(super) async fn check(
     }
 
     driver.open(cx, plain).await?;
+    // The view is hidden when the next frame is drawn, not when the text arrives.
+    driver.next_frame(cx).await?;
+    driver.next_frame(cx).await?;
     report.web_view_hidden_for_plain_text = driver.update(cx, |m, _, cx| {
         m.webview.as_ref().is_none_or(|w| !w.read(cx).visible())
     })?;

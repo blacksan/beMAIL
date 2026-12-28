@@ -52,7 +52,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libx11-xcb-dev libfontconfig-dev mesa-vulkan-drivers xvfb openbox imagemagick dbus-x11
+            libwayland-dev libx11-xcb-dev libfontconfig-dev mesa-vulkan-drivers xvfb openbox imagemagick dbus-x11 \
+            dovecot-imapd dovecot-pop3d
 
       - name: Format
         if: runner.os == 'Linux'
@@ -63,8 +64,11 @@ jobs:
           mkdir -p out
           cargo clippy -p bemail --release --all-targets --locked -- -D warnings 2>&1 | tee out/build-log.txt
 
+      # On Linux one test runs the app against a real Dovecot, which must not be skipped.
       - name: Test
-        run: cargo test -p bemail --release --locked 2>&1 | tee out/build-log.txt
+        run: |
+          [ "$RUNNER_OS" = Linux ] && export BEMAIL_REQUIRE_DOVECOT=1
+          cargo test -p bemail --release --locked 2>&1 | tee out/build-log.txt
 
       - name: Build
         run: cargo build -p bemail --release --locked 2>&1 | tee out/build-log.txt

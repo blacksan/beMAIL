@@ -4,6 +4,8 @@
 pub mod accounts;
 mod chrome;
 pub mod compose;
+#[cfg(all(test, target_os = "linux"))]
+mod e2e;
 mod list;
 mod ops;
 mod overlay;
@@ -18,8 +20,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bemail_engine::{
-    Account, AccountId, AttachmentId, Counts, Draft, Event, Folder, FolderId, FolderRole, Message,
-    MessageId, MessageRow, Query, Scope, SyncState,
+    Account, AccountId, AttachmentId, Counts, Draft, DraftId, Event, Folder, FolderId, FolderRole,
+    Message, MessageId, MessageRow, Query, Scope, SyncState,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -38,6 +40,9 @@ use crate::theme::Theme;
 use crate::webview::{self, WebEvent};
 
 pub use overlay::{Overlay, Toast};
+
+/// How the engine words a send it cannot vouch for.
+const MAYBE_SENT: &str = "may or may not";
 
 actions!(
     mail,
@@ -95,6 +100,17 @@ impl Layout {
             format!("Ctrl+{letter}")
         }
     }
+}
+
+/// Too little room for the columns at their usual widths: a small window, or a small
+/// screen that the system squeezes the window onto. The rail leaves more room than a sidebar.
+pub fn narrow(layout: Layout, window: &Window) -> bool {
+    let needed = if layout == Layout::Windows {
+        1100.
+    } else {
+        1200.
+    };
+    window.viewport_size().width < px(needed)
 }
 
 /// The shortcuts, for binding and for the list in Settings.
@@ -236,6 +252,12 @@ pub struct Mail {
     pub folders: Vec<Folder>,
     pub counts: Counts,
     pub drafts: Vec<Draft>,
+    /// Why drafts came back from the outbox.
+    pub draft_errors: HashMap<DraftId, String>,
+    /// What the engine had to say about accounts, until dismissed.
+    pub notices: HashMap<AccountId, String>,
+    /// Something wrong with this computer, such as no keychain.
+    pub warning: Option<String>,
 
     pub view: View,
     pub chip: Chip,
@@ -258,6 +280,10 @@ pub struct Mail {
     pub conversation: Vec<MessageRow>,
     pub content: Content,
     open_generation: u64,
+    /// The row of a message whose text could not be fetched, and why.
+    pub missing: Option<(MessageRow, String)>,
+    /// Why the open outbox message is still waiting.
+    pub waiting_error: Option<String>,
     pub previews: HashMap<AttachmentId, PathBuf>,
 
     pub focus: FocusHandle,
@@ -381,6 +407,9 @@ impl Mail {
             folders: Vec::new(),
             counts: Counts::default(),
             drafts: Vec::new(),
+            draft_errors: HashMap::new(),
+            notices: HashMap::new(),
+            warning: None,
             view: View::AllInboxes,
             chip: Chip::All,
             oldest_first: false,
@@ -399,6 +428,8 @@ impl Mail {
             conversation: Vec::new(),
             content: Content::Text,
             open_generation: 0,
+            missing: None,
+            waiting_error: None,
             previews: HashMap::new(),
             focus,
             search,
@@ -427,7 +458,26 @@ impl Mail {
         this.refresh_accounts(cx);
         this.refresh_view(true, cx);
         this.open_first(window, cx);
+        this.check_setup(cx);
         this
+    }
+
+    /// Asks the service whether this computer can keep passwords.
+    fn check_setup(&mut self, cx: &mut Context<Self>) {
+        let service = self.service.clone();
+        cx.spawn(async move |this, cx| {
+            let warning = service::network(service, cx, |s| s.warning()).await;
+            if let Ok(Some(warning)) = warning {
+                this.update(cx, |this, cx| {
+                    this.accounts_view
+                        .update(cx, |view, cx| view.set_warning(warning.clone(), cx));
+                    this.warning = Some(warning);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     pub fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -501,6 +551,20 @@ impl Mail {
                 Event::Sent { subject, .. } => {
                     self.show_toast(Toast::info(format!("Sent \u{201c}{subject}\u{201d}")), cx);
                 }
+                Event::SendFailed {
+                    subject,
+                    error: bemail_engine::Error::Server(reason),
+                    ..
+                } if reason.contains(MAYBE_SENT) => {
+                    self.confirm(
+                        "It may or may not have been sent",
+                        format!("\u{201c}{subject}\u{201d}: {reason}. It is in Drafts and will not be sent unless you press Send."),
+                        "Open Drafts",
+                        overlay::Confirmed::ShowDrafts,
+                        window,
+                        cx,
+                    );
+                }
                 Event::SendFailed { subject, error, .. } => {
                     self.show_toast(
                         Toast::error(format!(
@@ -530,13 +594,28 @@ impl Mail {
     /// Accounts, folders, counts and drafts.
     pub fn refresh_accounts(&mut self, cx: &mut Context<Self>) {
         let task = service::disk(&self.service, cx, |s| {
-            Ok::<_, bemail_engine::Error>((s.accounts()?, s.folders()?, s.counts()?, s.drafts()?))
+            let (accounts, drafts) = (s.accounts()?, s.drafts()?);
+            let errors: HashMap<DraftId, String> = drafts
+                .iter()
+                .filter_map(|d| d.id)
+                .filter_map(|id| Some((id, s.draft_error(id).ok()??)))
+                .collect();
+            let notices: Vec<(AccountId, String)> = accounts
+                .iter()
+                .filter_map(|a| Some((a.id, s.take_notice(a.id)?)))
+                .collect();
+            let lists = (s.folders()?, s.counts()?);
+            Ok::<_, bemail_engine::Error>((accounts, lists, drafts, errors, notices))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |this, cx| {
                 match result {
-                    Ok((accounts, folders, counts, drafts)) => {
+                    Ok((accounts, (folders, counts), drafts, errors, notices)) => {
+                        this.draft_errors = errors;
+                        this.notices.extend(notices);
+                        this.notices
+                            .retain(|id, _| accounts.iter().any(|a| a.id == *id));
                         this.accounts = accounts;
                         this.folders = folders;
                         this.counts = counts;
@@ -556,8 +635,11 @@ impl Mail {
                             this.compose_mailto(&url, cx);
                         }
                         let accounts = this.accounts.clone();
-                        this.accounts_view
-                            .update(cx, |view, cx| view.set_accounts(accounts, cx));
+                        let notices = this.notices.clone();
+                        this.accounts_view.update(cx, |view, cx| {
+                            view.notices = notices;
+                            view.set_accounts(accounts, cx)
+                        });
                         for composer in &this.composers {
                             let accounts = this.accounts.clone();
                             composer
@@ -717,6 +799,8 @@ impl Mail {
     pub fn close_message(&mut self, cx: &mut Context<Self>) {
         self.open_generation += 1;
         self.message = None;
+        self.missing = None;
+        self.waiting_error = None;
         self.conversation.clear();
         self.content = Content::Text;
         cx.notify();
@@ -741,7 +825,9 @@ impl Mail {
             self.conversation.clear();
             self.content = Content::Loading;
         }
+        self.missing = None;
         let service = self.service.clone();
+        let header = self.service.clone();
         let allow_remote = self.settings.show_remote_images;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -751,13 +837,16 @@ impl Mail {
                     s.set_read(&[id], true)?;
                 }
                 let conversation = s.conversation(id)?;
-                Ok::<_, bemail_engine::Error>((message, conversation))
+                let waiting = s
+                    .outbox_draft(id)
+                    .and_then(|draft| s.draft_error(draft).ok().flatten());
+                Ok::<_, bemail_engine::Error>((message, conversation, waiting))
             })
             .await
             .and_then(|result| result);
             // Sanitising a large mail takes a while, so it is done off the UI thread too.
             let loaded = match loaded {
-                Ok((mut message, conversation)) => {
+                Ok((mut message, conversation, waiting)) => {
                     message.row.unread &= !mark_read;
                     let (message, prepared) = cx
                         .background_executor()
@@ -768,20 +857,33 @@ impl Mail {
                             (message, prepared)
                         })
                         .await;
-                    Ok((message, conversation, prepared))
+                    Ok((message, conversation, prepared, waiting))
                 }
-                Err(error) => Err(error),
+                // The text may not be here yet; the header is, so show that.
+                Err(error) => {
+                    let row = cx
+                        .background_executor()
+                        .spawn(async move { header.rows(&[id]).ok()?.into_iter().next() })
+                        .await;
+                    Err((error, row))
+                }
             };
             this.update_in(cx, |this, window, cx| {
                 if generation != this.open_generation {
                     return;
                 }
                 match loaded {
-                    Ok((message, conversation, prepared)) => {
+                    Ok((message, conversation, prepared, waiting)) => {
+                        this.waiting_error = waiting;
                         this.show_message(message, conversation, prepared, window, cx);
                     }
-                    Err(error) => {
+                    Err((error, row)) => {
                         this.content = Content::Failed(error.to_string());
+                        if let Some(row) = row {
+                            this.message = None;
+                            this.conversation.clear();
+                            this.missing = Some((row, error.to_string()));
+                        }
                         cx.notify();
                     }
                 }
@@ -840,7 +942,11 @@ impl Mail {
         let id = open.row.id;
         let generation = self.open_generation;
         let task = service::disk(&self.service, cx, move |s| {
-            Ok::<_, bemail_engine::Error>((s.rows(&[id])?, s.conversation(id).unwrap_or_default()))
+            let waiting = s
+                .outbox_draft(id)
+                .and_then(|draft| s.draft_error(draft).ok().flatten());
+            let conversation = s.conversation(id).unwrap_or_default();
+            Ok::<_, bemail_engine::Error>((s.rows(&[id])?, conversation, waiting))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -848,9 +954,10 @@ impl Mail {
                 if generation != this.open_generation {
                     return;
                 }
-                let Ok((rows, conversation)) = result else {
+                let Ok((rows, conversation, waiting)) = result else {
                     return;
                 };
+                this.waiting_error = waiting;
                 match rows.into_iter().next() {
                     Some(row) => {
                         if let Some(message) = &mut this.message {
@@ -1158,6 +1265,12 @@ impl Mail {
             .iter()
             .map(|a| a.settings.email.clone())
             .collect()
+    }
+
+    /// The queued draft behind the open message, when it is waiting to be sent.
+    pub fn waiting(&self) -> Option<DraftId> {
+        let message = self.message.as_ref()?;
+        self.service.outbox_draft(message.row.id)
     }
 
     pub fn account(&self, id: AccountId) -> Option<&Account> {

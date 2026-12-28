@@ -3,19 +3,17 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use bemail_engine::{
-    Draft, DraftId, Error, FolderId, FolderRole, MailService, MessageId, Query, Result, Scope,
-};
+use bemail_engine::{Draft, DraftId, Error, FolderId, FolderRole, MessageId, Query, Result, Scope};
 use gpui_kit::{ClickEvent, Context, Window};
 
 use super::overlay::{Confirmed, Toast, Undo};
 use super::{Mail, Screen, View, compose};
 use crate::mail;
 use crate::selection::{Click, neighbour};
-use crate::service;
+use crate::service::{self, AppService};
 
 /// Where each message is now, so a move can be undone. The list rows do not say.
-fn folders_of(service: &dyn MailService, ids: &[MessageId]) -> Result<Vec<(MessageId, FolderId)>> {
+fn folders_of(service: &dyn AppService, ids: &[MessageId]) -> Result<Vec<(MessageId, FolderId)>> {
     let rows = service.rows(ids)?;
     let mut missing: HashMap<MessageId, i64> = rows.iter().map(|r| (r.id, r.account)).collect();
     let mut found = Vec::new();
@@ -62,12 +60,14 @@ impl Mail {
         if self.view == View::Drafts {
             return Vec::new();
         }
-        let ids = self.selection.ordered(&self.ids);
+        let mut ids = self.selection.ordered(&self.ids);
         if ids.is_empty() {
-            self.message.iter().map(|m| m.row.id).collect()
-        } else {
-            ids
+            ids = self.message.iter().map(|m| m.row.id).collect();
+            ids.extend(self.missing.iter().map(|(row, _)| row.id));
         }
+        // Mail waiting to be sent is not filed, starred or deleted, only cancelled.
+        ids.retain(|id| self.service.outbox_draft(*id).is_none());
+        ids
     }
 
     pub fn click_row(
@@ -241,6 +241,9 @@ impl Mail {
 
     pub fn toggle_star(&mut self, cx: &mut Context<Self>) {
         let ids = self.selected_ids();
+        if ids.is_empty() {
+            return;
+        }
         let starred = self
             .message
             .as_ref()
@@ -249,11 +252,48 @@ impl Mail {
         self.change(cx, move |s| s.set_starred(&ids, !starred));
     }
 
+    /// Stops a message that has not left yet.
+    pub fn cancel_waiting(&mut self, draft: DraftId, cx: &mut Context<Self>) {
+        let task = service::disk(&self.service, cx, move |s| s.cancel_send(draft));
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                let toast = match result {
+                    Ok(true) => Toast::info("Not sent. It is in Drafts.".into()),
+                    Ok(false) => Toast::info("It is already being sent.".into()),
+                    Err(error) => Toast::error(error.to_string()),
+                };
+                this.show_toast(toast, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Like [`Mail::change`], for calls that may wait for a connection to close.
+    pub fn change_slowly(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce(&dyn AppService) -> Result<()> + Send + 'static,
+    ) {
+        let service = self.service.clone();
+        cx.spawn(async move |this, cx| {
+            let result = service::network(service, cx, work).await.and_then(|r| r);
+            if let Err(error) = result {
+                this.update(cx, |this, cx| {
+                    this.show_toast(Toast::error(error.to_string()), cx)
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
     /// A change the next event will show.
     pub fn change(
         &mut self,
         cx: &mut Context<Self>,
-        work: impl FnOnce(&dyn MailService) -> Result<()> + Send + 'static,
+        work: impl FnOnce(&dyn AppService) -> Result<()> + Send + 'static,
     ) {
         let task = service::disk(&self.service, cx, work);
         cx.spawn(async move |this, cx| {
@@ -365,6 +405,9 @@ impl Mail {
     }
 
     pub fn send_quick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.waiting().is_some() {
+            return;
+        }
         let text = self.quick.read(cx).value().trim().to_string();
         let Some(message) = self.message.clone() else {
             return;
@@ -432,6 +475,9 @@ impl Mail {
     }
 
     pub fn reply(&mut self, all: bool, cx: &mut Context<Self>) {
+        if self.waiting().is_some() {
+            return;
+        }
         let Some(message) = self.message.clone() else {
             return;
         };
@@ -456,6 +502,9 @@ impl Mail {
     }
 
     pub fn forward(&mut self, cx: &mut Context<Self>) {
+        if self.waiting().is_some() {
+            return;
+        }
         let Some(message) = self.message.clone() else {
             return;
         };

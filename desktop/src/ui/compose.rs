@@ -179,6 +179,10 @@ fn title(kind: ComposeKind) -> &'static str {
 pub fn open(draft: Draft, main: Entity<Mail>, cx: &mut App) {
     let layout = main.read(cx).layout;
     let attach = main.update(cx, |main, _| std::mem::take(&mut main.attach_on_open));
+    // A draft that came back from the outbox says why.
+    let failed = draft
+        .id
+        .and_then(|id| main.read(cx).draft_errors.get(&id).cloned());
     let mac = layout == Layout::Mac;
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -208,6 +212,11 @@ pub fn open(draft: Draft, main: Entity<Mail>, cx: &mut App) {
                 });
                 window
                     .update(cx, |_, window, cx| {
+                        if let Some(failed) = failed {
+                            compose.update(cx, |c, _| {
+                                c.error = Some(format!("Not sent: {failed}").into());
+                            });
+                        }
                         window.activate_window();
                         if attach {
                             compose.update(cx, |c, cx| c.attach(window, cx));
@@ -337,9 +346,7 @@ impl Compose {
         });
         // Quitting must not lose the last words.
         subscriptions.push(cx.on_app_quit(|this, cx| {
-            this.keep(cx);
-            let (answer, done) = async_channel::bounded(1);
-            let _ = this.jobs.try_send(Job::Flush(answer));
+            let done = this.flush(cx);
             async move {
                 let _ = done.recv().await;
             }
@@ -478,6 +485,14 @@ impl Compose {
         if !mail::is_blank(&draft) {
             let _ = self.jobs.try_send(Job::Save(Box::new(draft)));
         }
+    }
+
+    /// Keeps what was written and answers once it is on disk.
+    pub fn flush(&mut self, cx: &mut Context<Self>) -> async_channel::Receiver<()> {
+        self.keep(cx);
+        let (answer, done) = async_channel::bounded(1);
+        let _ = self.jobs.try_send(Job::Flush(answer));
+        done
     }
 
     /// The window is closing: keep what was written.

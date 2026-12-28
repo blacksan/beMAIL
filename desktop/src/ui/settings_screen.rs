@@ -32,7 +32,7 @@ impl Mail {
         self.accounts_view
             .update(cx, |view, _| view.default_interval = minutes);
         let accounts = self.accounts.clone();
-        self.change(cx, move |s| {
+        self.change_slowly(cx, move |s| {
             for account in accounts {
                 let mut settings = account.settings;
                 settings.check_every_minutes = minutes;

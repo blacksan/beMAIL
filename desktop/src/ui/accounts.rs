@@ -55,6 +55,9 @@ pub struct Accounts {
     accounts: Vec<Account>,
     pub mode: Mode,
     pub status: Status,
+    /// What the engine had to say about accounts.
+    pub notices: std::collections::HashMap<AccountId, String>,
+    warning: Option<String>,
     fields: Fields,
     /// Bumped whenever the form changes hands, so late answers are dropped.
     generation: u64,
@@ -114,6 +117,8 @@ impl Accounts {
             accounts: Vec::new(),
             mode: Mode::Choose,
             status: Status::Idle,
+            notices: Default::default(),
+            warning: None,
             fields,
             generation: 0,
             looked_up: String::new(),
@@ -129,6 +134,30 @@ impl Accounts {
     pub fn set_accounts(&mut self, accounts: Vec<Account>, cx: &mut Context<Self>) {
         self.accounts = accounts;
         cx.notify();
+    }
+
+    /// Something wrong with this computer, shown above the forms.
+    pub fn set_warning(&mut self, warning: String, cx: &mut Context<Self>) {
+        self.warning = Some(warning);
+        cx.notify();
+    }
+
+    fn warning_card(&self) -> Option<Stateful<Div>> {
+        let t = self.theme;
+        let warning = self.warning.clone()?;
+        Some(
+            div()
+                .id("keychain-warning")
+                .role(Role::Status)
+                .aria_label(warning.clone())
+                .flex_none()
+                .px(px(20.))
+                .py(px(14.))
+                .rounded(px(24.))
+                .bg(t.err.opacity(0.14))
+                .text_size(px(14.))
+                .child(warning),
+        )
     }
 
     pub fn show_choices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -457,6 +486,12 @@ impl Accounts {
                                 .text_color(t.mut_)
                                 .child(state),
                         )
+                        .children(self.notices.get(&id).map(|notice| {
+                            div()
+                                .text_size(px(12.))
+                                .text_color(t.err)
+                                .child(notice.clone())
+                        }))
                         .on_click(
                             cx.listener(move |this, _, window, cx| this.edit(id, window, cx)),
                         ),
@@ -591,6 +626,7 @@ impl Accounts {
                             .child(div().text_size(px(24.)).font_weight(SEMIBOLD).child(title))
                             .child(div().text_size(px(14.)).text_color(t.mut_).child(hint)),
                     )
+                    .children(self.warning_card())
                     .children(
                         self.status_line()
                             .map(|line| card(&t).px(px(20.)).py(px(14.)).role_status().child(line)),
@@ -1018,6 +1054,7 @@ impl Accounts {
             .flex()
             .flex_col()
             .gap(px(12.))
+            .children(self.warning_card())
             .children(segments)
             .child(
                 div()

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use bemail_engine::{Attachment, FolderRole, Message};
+use bemail_engine::{Attachment, DraftId, FolderRole, Message};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -10,7 +10,9 @@ use gpui_kit::{
     UnderlineStyle, Window, div, img, point, px, white,
 };
 
-use super::widgets::{MEDIUM, SEMIBOLD, avatar, bar, button, card, disc, icon_button, round, tag};
+use super::widgets::{
+    Kind, MEDIUM, SEMIBOLD, avatar, bar, button, card, disc, icon_button, pill, round, tag,
+};
 use super::{Content, Mail, View};
 use crate::icons::icon;
 
@@ -38,11 +40,13 @@ pub fn links(text: &str) -> Vec<Range<usize>> {
 const TEXT_LIMIT: usize = 200_000;
 
 impl Mail {
-    fn action_bar(&self, cx: &mut Context<Self>) -> Div {
+    /// Reply and Forward need the message's text, which may not be here yet.
+    fn action_bar(&self, has_text: bool, narrow: bool, cx: &mut Context<Self>) -> Div {
+        let size = if narrow { 40. } else { 52. };
         let t = self.theme;
         let reply = button(&t, "reply", "Reply")
-            .h(px(52.))
-            .px(px(20.))
+            .h(px(size))
+            .px(px(if narrow { 12. } else { 20. }))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -53,24 +57,28 @@ impl Mail {
             .text_size(px(15.))
             .child(icon("reply", 22., t.onpri))
             .child("Reply")
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .opacity(0.85)
-                    .child(self.layout.key("R")),
-            )
+            .when(!narrow, |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .opacity(0.85)
+                        .child(self.layout.key("R")),
+                )
+            })
             .on_click(cx.listener(|this, _, _, cx| this.reply(false, cx)));
         let action = |id: &'static str, label: &'static str, name: &str, color| {
-            icon_button(&t, id, label, name, 52., t.bg, color)
+            icon_button(&t, id, label, name, size, t.bg, color)
         };
         bar(&t)
             .h(px(68.))
             .p(px(8.))
-            .child(reply)
-            .child(
-                action("forward", "Forward", "forward", t.ink)
-                    .on_click(cx.listener(|this, _, _, cx| this.forward(cx))),
-            )
+            .when(narrow, |d| d.gap(px(4.)))
+            .when(has_text, |d| {
+                d.child(reply).child(
+                    action("forward", "Forward", "forward", t.ink)
+                        .on_click(cx.listener(|this, _, _, cx| this.forward(cx))),
+                )
+            })
             .child(div().flex_1())
             .child(
                 action("archive", "Archive", "archive", t.ink).on_click(cx.listener(
@@ -94,7 +102,7 @@ impl Mail {
             )
     }
 
-    fn heading(&self, m: &Message, cx: &mut Context<Self>) -> Div {
+    fn heading(&self, m: &Message, narrow: bool, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let zone = jiff::tz::TimeZone::system();
         let when = crate::format::long_time(m.row.date, crate::format::now(), &zone);
@@ -164,7 +172,9 @@ impl Mail {
                                     .child(to),
                             ),
                     )
-                    .when_some(account, |d, name| d.child(tag(name, t.pri)))
+                    .when_some(account.filter(|_| !narrow), |d, name| {
+                        d.child(tag(name, t.pri))
+                    })
                     .child(
                         div()
                             .flex_none()
@@ -443,6 +453,95 @@ impl Mail {
         }
     }
 
+    /// The header of a message whose text could not be fetched.
+    fn missing_view(&self, shell: Div, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let Some((row, error)) = &self.missing else {
+            return shell;
+        };
+        let id = row.id;
+        let zone = jiff::tz::TimeZone::system();
+        let when = crate::format::long_time(row.date, crate::format::now(), &zone);
+        shell
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(26.))
+                    .line_height(px(31.))
+                    .font_weight(SEMIBOLD)
+                    .line_clamp(2)
+                    .child(row.subject.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(avatar(&row.from, 52.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(SEMIBOLD)
+                                    .child(crate::format::name(&row.from).to_string()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(t.mut_)
+                                    .child(row.from.email.clone()),
+                            ),
+                    )
+                    .child(div().text_size(px(13.)).text_color(t.mut_).child(when)),
+            )
+            .child(div().flex_none().h(px(1.)).bg(t.out))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.))
+                    .text_center()
+                    .child(disc("downloads", t.pri, 56.))
+                    .child(div().font_weight(SEMIBOLD).child("Not downloaded yet"))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(t.mut_)
+                            .child(error.clone()),
+                    )
+                    .child(pill(&t, "retry", "Retry", None, Kind::Primary).on_click(
+                        cx.listener(move |this, _, window, cx| this.open(id, window, cx)),
+                    )),
+            )
+    }
+
+    /// Above a message that has not left: why, and the way to stop it.
+    fn waiting_bar(&self, draft: DraftId, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let text = match &self.waiting_error {
+            Some(error) => format!("Waiting to be sent. {error}"),
+            None => "Waiting to be sent".to_string(),
+        };
+        bar(&t)
+            .h_auto()
+            .min_h(px(68.))
+            .p(px(8.))
+            .pl(px(22.))
+            .child(div().flex_1().min_w_0().font_weight(MEDIUM).child(text))
+            .child(
+                pill(&t, "cancel-send", "Cancel sending", None, Kind::Outline)
+                    .on_click(cx.listener(move |this, _, _, cx| this.cancel_waiting(draft, cx))),
+            )
+    }
+
     fn quick_reply(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         div()
@@ -483,8 +582,9 @@ impl Mail {
             )
     }
 
-    pub(super) fn reader(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn reader(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
+        let waiting = self.waiting();
         let column = div()
             .flex_1()
             .min_w_0()
@@ -492,7 +592,14 @@ impl Mail {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .child(self.action_bar(cx));
+            .child(match waiting {
+                Some(draft) => self.waiting_bar(draft, cx),
+                None => self.action_bar(
+                    self.missing.is_none(),
+                    super::narrow(self.layout, window),
+                    cx,
+                ),
+            });
         let shell = card(&t)
             .flex_1()
             .min_h_0()
@@ -514,6 +621,9 @@ impl Mail {
             let text = format!("{} messages selected", self.selection.len());
             return column.child(centred(shell, "inbox", text));
         }
+        if self.missing.is_some() {
+            return column.child(self.missing_view(shell, cx));
+        }
         let Some(m) = self.message.clone() else {
             let text = match &self.content {
                 Content::Failed(error) => error.clone(),
@@ -524,7 +634,7 @@ impl Mail {
             return column.child(centred(shell, "mail", text));
         };
         let has_attachments = !m.attachments.is_empty();
-        let heading = self.heading(&m, cx);
+        let heading = self.heading(&m, super::narrow(self.layout, window), cx);
         let body: AnyElement = match &self.content {
             Content::Web { .. } => {
                 let footer = (has_attachments || !self.conversation.is_empty()).then(|| {
@@ -571,7 +681,9 @@ impl Mail {
                 shell.child(heading).child(scrolled).into_any_element()
             }
         };
-        column.child(body).child(self.quick_reply(cx))
+        column
+            .child(body)
+            .when(waiting.is_none(), |d| d.child(self.quick_reply(cx)))
     }
 }
 

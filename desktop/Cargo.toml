@@ -6,7 +6,7 @@ publish.workspace = true
 description = "beMAIL for Windows, macOS and Linux"
 
 [dependencies]
-bemail-engine = { path = "../crates/engine" }
+bemail-engine = { path = "../crates/engine", features = ["keychain"] }
 gpui-kit = "=1.2.0"
 gpui-webview = "=1.2.0"
 gpui-base = "=1.2.0"
@@ -31,4 +31,8 @@ gtk = "0.18"
 winresource = "0.1"
 
 [dev-dependencies]
+# For the end-to-end test, which uses the engine's test servers.
+base64 = "0.23"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 gpui-kit = { version = "=1.2.0", features = ["test-support"] }

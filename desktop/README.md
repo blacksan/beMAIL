@@ -2,13 +2,14 @@
 
 The Windows, macOS and Linux app, written in Rust with [GPUI](https://gpui.rs). It talks to mail only through `bemail_engine::MailService`.
 
-**This build has only demo mail.** The engine is not wired in yet. Nothing connects to a mail server and nothing you do is kept. `src/service.rs` has the one function to change.
+Mail is handled by the engine in `crates/engine` (IMAP, POP3, SMTP). Passwords go to the system keychain and nowhere else. On Linux that is a Secret Service, such as GNOME Keyring or KWallet; without one, beMAIL says so and cannot add accounts. Gmail and Outlook sign-in are not available yet.
 
 ## Run it
 
-    cargo run -p bemail -- --demo
+    cargo run -p bemail              # your mail
+    cargo run -p bemail -- --demo    # made-up mail, nothing connects or is kept
 
-Without `--demo` it says that there is no engine, and offers the demo.
+`--data-dir DIR` keeps the mail somewhere else. Only one copy can have a folder of mail open.
 
 Flags for development:
 
@@ -31,6 +32,8 @@ Linux needs:
     cargo test -p bemail
     cargo clippy -p bemail --all-targets -- -D warnings
 
+On Linux one test adds an account, receives, replies and archives against a real server. It needs `dovecot-imapd` and `dovecot-pop3d` (2.3), and is skipped without them unless `BEMAIL_REQUIRE_DOVECOT=1`.
+
 The "Desktop" workflow builds, tests and packages all three systems. The packages are not signed, so macOS and Windows warn before opening them.
 
 ## Keyboard
@@ -47,7 +50,6 @@ Settings lists every shortcut. Ctrl is Cmd on macOS. The main ones: Ctrl+N new, 
 ## Known limits
 
 - Linux needs X11 or XWayland for HTML mail. Without it the mail is shown as plain text.
-- Opening a `mailto:` link while the app is running starts a second copy on Windows and Linux.
+- Opening a `mailto:` link while the app is running starts a second copy on Windows and Linux. That copy cannot open the mail and says so.
 - The Windows zip does not register beMAIL as the mail handler.
 - Images embedded in a mail by `cid:` are not shown: the engine interface has no way to fetch them.
-- A message waiting in the Outbox can only be cancelled from the Undo button.

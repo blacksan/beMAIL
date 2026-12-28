@@ -27,8 +27,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyWindowHandle, App, Bounds, Context, Entity, TitlebarOptions, Window, WindowBounds,
-    WindowDecorations, WindowOptions, div, point, px, size,
+    AnyWindowHandle, App, Bounds, Context, Entity, QuitMode, TitlebarOptions, WeakEntity, Window,
+    WindowBounds, WindowDecorations, WindowOptions, div, point, px, size,
 };
 
 use crate::settings::{Settings, ThemeChoice};
@@ -144,12 +144,64 @@ fn window_options(layout: Layout, saved: Option<(f32, f32)>, cx: &mut App) -> Wi
     }
 }
 
+/// The main window's state, for quitting.
+struct MainMail(WeakEntity<Mail>);
+
+impl gpui_kit::Global for MainMail {}
+
+struct Quitting;
+
+impl gpui_kit::Global for Quitting {}
+
+/// Keeps what is being written, takes the windows away at once and then stops the engine,
+/// which can wait on a slow connection.
+fn quit(cx: &mut App) {
+    if cx.has_global::<Quitting>() {
+        return;
+    }
+    cx.set_global(Quitting);
+    let mail = cx
+        .try_global::<MainMail>()
+        .and_then(|main| main.0.upgrade());
+    let mut flushes = Vec::new();
+    let mut service = None;
+    if let Some(mail) = mail {
+        let composers = mail.read(cx).composers.clone();
+        for composer in composers {
+            if let Ok(done) = composer.update(cx, |composer, cx| composer.flush(cx)) {
+                flushes.push(done);
+            }
+        }
+        service = Some(mail.read(cx).service.clone());
+    }
+    for window in cx.windows() {
+        window
+            .update(cx, |_, window, _| window.remove_window())
+            .ok();
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .spawn(async move {
+                for done in flushes {
+                    let _ = done.recv().await;
+                }
+                if let Some(service) = service {
+                    service.shutdown();
+                }
+            })
+            .await;
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
 /// Closing this window ends the app, editor windows included.
-fn quit_with(window: AnyWindowHandle, cx: &mut App) {
+fn quit_with(window: AnyWindowHandle, mail: &Entity<Mail>, cx: &mut App) {
     let main = window.window_id();
+    cx.set_global(MainMail(mail.downgrade()));
     cx.on_window_closed(move |cx, id| {
         if id == main {
-            cx.quit();
+            quit(cx);
         }
     })
     .detach();
@@ -167,7 +219,7 @@ pub fn open_main_window(
     cx.spawn(async move |cx| match task.await {
         Ok((window, mail)) => {
             cx.update(|cx| {
-                quit_with(window, cx);
+                quit_with(window, &mail, cx);
                 opened(window, mail, cx);
             });
         }
@@ -179,7 +231,7 @@ pub fn open_main_window(
     .detach();
 }
 
-/// Shown when there is no engine to talk to and demo mail was not asked for.
+/// Shown when the mail on this computer cannot be opened.
 struct NoEngine {
     reason: String,
     /// Taken by the button that opens the demo instead.
@@ -204,7 +256,7 @@ impl Render for NoEngine {
             .child(
                 div()
                     .text_size(px(20.))
-                    .child("This build has only demo mail"),
+                    .child("beMAIL could not open your mail"),
             )
             .child(
                 div()
@@ -400,7 +452,23 @@ fn main() -> Result<()> {
             eprintln!("could not load the Outfit font: {error:#}");
         }
         ui::bind_keys(cx);
-        cx.on_action(|_: &Quit, cx| cx.quit());
+        // Quitting is done by `quit`, not by the last window going.
+        cx.set_quit_mode(QuitMode::Explicit);
+        // Deferred: the action arrives from inside a window that is about to go.
+        cx.on_action(|_: &Quit, cx| cx.defer(quit));
+        // The system can also end the app, as from the macOS dock.
+        cx.on_app_quit(|cx| {
+            let service = cx
+                .try_global::<MainMail>()
+                .and_then(|main| main.0.upgrade())
+                .map(|mail| mail.read(cx).service.clone());
+            if let Some(service) = service {
+                cx.hide();
+                service.shutdown();
+            }
+            async {}
+        })
+        .detach();
         menus(cx);
         match failed {
             Some(error) => open_no_engine_window(error.to_string(), config, cx),

@@ -28,6 +28,7 @@ pub enum MenuAction {
     Role(FolderRole),
     Delete,
     DeleteDraft(DraftId),
+    CancelSend(DraftId),
     /// An account that did not fit in the filter row.
     Chip(AccountId),
 }
@@ -43,6 +44,7 @@ pub enum Confirmed {
     DeleteForever(Vec<MessageId>),
     RemoveAccount(AccountId),
     DeleteDraft(DraftId),
+    ShowDrafts,
 }
 
 pub enum Overlay {
@@ -180,6 +182,16 @@ impl Mail {
             self.open(id, window, cx);
         }
         let many = self.selection.len() > 1;
+        // Mail that has not left yet can only be stopped.
+        if let Some(draft) = self.service.outbox_draft(id) {
+            let items = vec![MenuItem {
+                label: "Cancel sending".into(),
+                icon: "close",
+                action: MenuAction::CancelSend(draft),
+            }];
+            self.open_menu(at, items, window, cx);
+            return;
+        }
         let unread = self
             .pages
             .rows()
@@ -346,6 +358,7 @@ impl Mail {
             }
             MenuAction::Role(role) => self.move_selected(role, window, cx),
             MenuAction::Delete => self.delete_selected(window, cx),
+            MenuAction::CancelSend(draft) => self.cancel_waiting(draft, cx),
             MenuAction::DeleteDraft(id) => self.confirm(
                 "Delete this draft?",
                 "It cannot be brought back.".into(),
@@ -371,13 +384,14 @@ impl Mail {
         match action {
             Some(Confirmed::DeleteForever(ids)) => self.delete_forever(ids, window, cx),
             Some(Confirmed::RemoveAccount(id)) => {
-                self.change(cx, move |s| s.remove_account(id));
+                self.change_slowly(cx, move |s| s.remove_account(id));
                 self.close_message(cx);
                 self.selection.clear();
                 self.accounts_view
                     .update(cx, |view, cx| view.show_choices(window, cx));
             }
             Some(Confirmed::DeleteDraft(id)) => self.change(cx, move |s| s.delete_draft(id)),
+            Some(Confirmed::ShowDrafts) => self.set_view(super::View::Drafts, cx),
             None => {}
         }
     }
