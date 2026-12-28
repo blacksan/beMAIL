@@ -38,7 +38,7 @@ Screenshots land in `app/build/screenshots`. `tools/gen_icons.py` regenerates th
 - `cargo test -p bemail-engine -p bemail-mobile`
 - JVM tests of the mapping, paging, drafts and view models, and screenshot tests of the screens
 - `tools/smoke.py`: the release APK on an emulator, in demo mail
-- `tools/e2e.py`: the `e2e` build (the release build that also trusts a throwaway test authority) on an emulator,
+- `tools/e2e.py`: the `e2e` build (the release build that can also be told to run its background check) on an emulator,
   against Dovecot (IMAP, POP3) and an SMTP server on the CI runner, ending with a search of the device log and the
   app's files for the test passwords
 

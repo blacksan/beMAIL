@@ -40,8 +40,8 @@ android {
             else signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
-        // The release build, for the emulator test against mail servers on the CI runner: it also trusts the test's
-        // own certificate authority (src/e2e) and can be told to run the background check. Never published.
+        // The release build, for the emulator test against mail servers on the CI runner: it can also be told
+        // to run the background check. Never published.
         create("e2e") {
             initWith(getByName("release"))
             matchingFallbacks += "release"

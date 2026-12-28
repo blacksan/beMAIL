@@ -1,6 +1,7 @@
 """The app against real mail servers, in an emulator: python3 e2e.py APK CERTS OUTDIR
 
-APK is the e2e build (the release build plus trust in the test authority in CERTS). Needs a running device on adb and
+APK is the e2e build (the release build plus a way to start the background check). The test authority in
+CERTS is installed on the device, which must be one that allows adb root. Needs a running device on adb and
 Dovecot 2.3 on this computer. The test passwords are made up for each run, and the whole log of the device is searched
 for them at the end.
 """
@@ -43,6 +44,23 @@ def step(name):
     print(f"--- {name}", flush=True)
 
 
+def trust_test_authority():
+    """Adds it to the authorities a user can install: the engine asks the device's own certificate store."""
+    ca = str(pathlib.Path(certs) / "ca.pem")
+    name = subprocess.run(["openssl", "x509", "-in", ca, "-noout", "-subject_hash_old"],
+                          check=True, capture_output=True, text=True).stdout.split()[0]
+    folder = "/data/misc/user/0/cacerts-added"
+    adb("root")
+    time.sleep(5)
+    adb("wait-for-device")
+    shell(f"mkdir -p {folder}")
+    adb("push", ca, f"{folder}/{name}.0")
+    shell(f"chown -R system:system {folder} && chmod 755 {folder} && chmod 644 {folder}/{name}.0 && restorecon -R {folder}")
+    adb("unroot")
+    time.sleep(5)
+    adb("wait-for-device")
+
+
 def shot(name):
     picture = adb("exec-out", "screencap", "-p", binary=True)
     # Empty while a password can be on screen: such screens refuse pictures.
@@ -52,7 +70,7 @@ def shot(name):
 
 def nodes():
     for _ in range(8):
-        shell("uiautomator dump /sdcard/ui.xml", check=False)
+        shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml", check=False)
         xml = adb("exec-out", "cat", "/sdcard/ui.xml", check=False)
         if xml.startswith("<?xml"):
             return list(ET.fromstring(xml.encode()).iter("node"))
@@ -199,6 +217,7 @@ def run(servers):
     dovecot.deliver(ALICE, mail("Plain hello e2e", ALICE, "Hello Alice, this is plain text PLAINMARKER.", minutes_ago=10))
     dovecot.deliver(BOB, mail("Pop hello e2e", BOB, "Hello Bob over POP3.", minutes_ago=5))
 
+    trust_test_authority()
     step("add an IMAP account")
     adb("install", apk)
     shell("logcat -G 16M", check=False)
@@ -359,7 +378,7 @@ def main():
             run(servers)
             secrets_must_not_show()
             crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
-            assert "FATAL EXCEPTION" not in crash, "the app crashed"
+            assert f"Process: {APP}" not in crash, "the app crashed"
             print("All steps passed")
         except BaseException as error:
             try:

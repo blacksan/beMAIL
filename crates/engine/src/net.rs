@@ -51,8 +51,8 @@ impl Network {
             rustls_platform_verifier::Verifier::new_with_extra_roots(extra, provider)
         }
         .map_err(fail)?;
-        // Android takes private certificate authorities from the app's network security
-        // configuration instead.
+        // Android takes private certificate authorities from the device's certificate settings
+        // instead.
         #[cfg(target_os = "android")]
         let verifier = {
             if !extra.is_empty() {

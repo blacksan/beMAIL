@@ -97,10 +97,7 @@ jobs:
           cd maven && sha256sum -c SHA256SUMS
 
       - name: Make the emulator test's certificates
-        run: |
-          python3 tools/mail_servers.py certs "$RUNNER_TEMP/certs"
-          mkdir -p app/src/e2e/res/raw
-          cp "$RUNNER_TEMP/certs/ca.pem" app/src/e2e/res/raw/test_ca.pem
+        run: python3 tools/mail_servers.py certs "$RUNNER_TEMP/certs"
 
       - name: Restore signing key
         env:

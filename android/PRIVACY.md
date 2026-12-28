@@ -4,6 +4,9 @@
 connection. There is no beMAIL server. When you add an account, beMAIL may ask your address's own domain for its
 server settings (autoconfig); no third party is asked.
 
+**Whom it trusts.** Certificates are checked against the phone's own list of authorities, including any that you or
+your employer installed in the phone's settings.
+
 **No tracking.** No analytics, no advertising, no crash reporting. Pictures from the internet inside a message are
 loaded only when you ask, because loading them tells the sender that you opened it.
 

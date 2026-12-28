@@ -47,7 +47,7 @@ To try a real account: `BEMAIL_PASSWORD=... cargo run --example cli -- you@examp
 - Only the inbox is watched with IDLE; other folders are checked on the account's interval.
 - Addresses must be ASCII (no SMTPUTF8). Pictures embedded in HTML are not resolved.
 - Mail cannot be moved between accounts.
-- On Android the platform verifier must be initialised by the app (`crates/mobile` does it) before connecting; extra test authorities go in the app's network security configuration.
+- On Android the platform verifier must be initialised by the app (`crates/mobile` does it) before connecting; it trusts the authorities in the device's certificate settings, including any the user installed, and does not read the app's network security configuration.
 
 ## Threads
 

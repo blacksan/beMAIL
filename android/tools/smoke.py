@@ -14,9 +14,10 @@ def shot(name):
     (out / f"device_{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
 def nodes():
-    for _ in range(5):
-        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
-        xml = adb("exec-out", "cat", "/sdcard/ui.xml")
+    for _ in range(8):
+        # The dump tool itself can crash while a screen changes: remove the last dump so that it is not read again.
+        adb("shell", "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml || true")
+        xml = adb("exec-out", "cat /sdcard/ui.xml 2>/dev/null || true")
         if xml.startswith("<?xml"):
             return list(ET.fromstring(xml.encode()).iter("node"))
         time.sleep(2)
@@ -112,7 +113,7 @@ def run():
 try:
     run()
     crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
-    if "FATAL EXCEPTION" in crash:
+    if f"Process: {APP}" in crash:
         raise SystemExit("the app crashed")
 except BaseException as error:
     log = subprocess.run(["adb", "logcat", "-d", "-s", "AndroidRuntime:E"], capture_output=True).stdout.decode(errors="replace")
