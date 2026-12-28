@@ -29,7 +29,8 @@ Screenshots land in `app/build/screenshots`. CI signs with `KEYSTORE_BASE64` if 
 
 ## Release
 
-Add `release-notes/<version>.md`, merge, then push the tag `android-v<version>`. CI builds it, tests it on an emulator and
+Add `release-notes/<version>.md`, merge, then either push the tag
+`android-v<version>` or run the Android workflow on `main` with the version filled in. CI builds it, tests it on an emulator and
 publishes the APK. Versions with a dash (`0.1.0-demo`) are marked as previews.
 
 ## Layout
