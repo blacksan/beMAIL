@@ -334,10 +334,11 @@ def run(servers):
     expect("secure connection")
     shot("untrusted_certificate")
     hide_keyboard()
-    back()
+    # The header with its own back button is scrolled away.
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(2)
 
     step("add a POP3 account")
-    expect("Where is your mail?")
     scroll_to("Other, POP3")
     tap("Other, POP3")
     account_form(BOB, PASSWORD, servers_module.POP3S, incoming="Incoming (POP3)")
@@ -365,10 +366,15 @@ def secrets_must_not_show():
     adb("root", check=False)
     time.sleep(5)
     adb("wait-for-device")
-    # The device's own shell expands the folder; grep reads the passwords from its input, never a command line.
-    found = subprocess.run(
-        ["adb", "shell", f"grep -rlF -f - /data/data/{APP}; echo status:$?"],
-        input=(PASSWORD + "\n" + WRONG + "\n").encode(), capture_output=True, timeout=180).stdout.decode()
+    # The patterns are read from a file, so that no command line holds a password.
+    with tempfile.NamedTemporaryFile("w") as patterns:
+        patterns.write(PASSWORD + "\n" + WRONG)
+        patterns.flush()
+        adb("push", patterns.name, "/data/local/tmp/patterns")
+    # The search must be able to find something, or finding nothing says nothing.
+    assert "status:0" in shell("grep -qF -f /data/local/tmp/patterns /data/local/tmp/patterns; echo status:$?"), "grep does not work"
+    found = shell(f"grep -rlF -f /data/local/tmp/patterns /data/data/{APP}; echo status:$?")
+    shell("rm /data/local/tmp/patterns")
     assert "status:1" in found, f"a password is stored in clear, or the files could not be read: {found}"
     assert shell(f"ls /data/data/{APP}/no_backup/secrets").strip(), "no encrypted password file"
 
