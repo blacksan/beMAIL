@@ -1,0 +1,59 @@
+# beMAIL desktop
+
+The Windows, macOS and Linux app, written in Rust with [GPUI](https://gpui.rs). It talks to mail only through `bemail_engine::MailService`.
+
+Mail is handled by the engine in `crates/engine` (IMAP, POP3, SMTP). Passwords go to the system keychain and nowhere else. On Linux that is a Secret Service, such as GNOME Keyring or KWallet; without one, beMAIL says so and cannot add accounts. Gmail and Outlook sign-in are not available yet.
+
+## Run it
+
+    cargo run -p bemail              # your mail
+    cargo run -p bemail -- --demo    # made-up mail, nothing connects or is kept
+
+`--data-dir DIR` keeps the mail somewhere else. Only one copy can have a folder of mail open.
+
+Flags for development:
+
+| Flag | What it does |
+| --- | --- |
+| `--layout mac\|windows\|linux` | Draws that system's layout on any system |
+| `--theme light\|dark` | Overrides the setting |
+| `--demo-empty`, `--demo-offline`, `--demo-bulk N` | First run, offline, a long list |
+| `--search TEXT` | Starts with a search |
+| `--smoke out.json` | Drives the window, writes a report, fails if a check fails |
+
+In the demo, the password `wrong` and a server name containing `unreachable` show the errors. Server settings are found for addresses at `example` domains.
+
+Linux needs:
+
+    sudo apt install libwebkit2gtk-4.1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
+
+## Test
+
+    cargo test -p bemail
+    cargo clippy -p bemail --all-targets -- -D warnings
+
+On Linux one test adds an account, receives, replies and archives against a real server. It needs `dovecot-imapd` and `dovecot-pop3d` (2.3), and is skipped without them unless `BEMAIL_REQUIRE_DOVECOT=1`.
+
+The "Desktop" workflow builds, tests and packages all three systems. The packages are not signed, so macOS and Windows warn before opening them.
+
+## Release
+
+Add `release-notes/<version>.md`, merge, then run the "Desktop" workflow on `main` with the version filled in. Its number must match `Cargo.toml`; a suffix such as `-beta` marks a preview.
+
+## Keyboard
+
+Settings lists every shortcut. Ctrl is Cmd on macOS. The main ones: Ctrl+N new, Ctrl+R reply, Ctrl+E archive, Delete, Ctrl+K search, arrows to move through the list, Shift or Ctrl with a click to select several. In the editor: Ctrl+Enter sends, Ctrl+B, I and U format.
+
+## HTML mail
+
+- `ammonia` removes scripts, frames, forms, event handlers and remote images.
+- `<style>` blocks and `style` attributes are parsed and rewritten from an allow list: no `url()`, `@import`, `@font-face` or fixed positions.
+- A content security policy blocks remote content, and the web view runs no script and follows no link. Links open in the browser.
+- The web view sits above everything the app draws. It is hidden only while a dialog or a menu lies over it; a blank white sheet stands in. Menus open beside it when they can.
+
+## Known limits
+
+- Linux needs X11 or XWayland for HTML mail. Without it the mail is shown as plain text.
+- Opening a `mailto:` link while the app is running starts a second copy on Windows and Linux. That copy cannot open the mail and says so.
+- The Windows zip does not register beMAIL as the mail handler.
+- Images embedded in a mail by `cid:` are not shown: the engine interface has no way to fetch them.
