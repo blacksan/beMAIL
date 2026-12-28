@@ -36,6 +36,10 @@ On Linux one test adds an account, receives, replies and archives against a real
 
 The "Desktop" workflow builds, tests and packages all three systems. The packages are not signed, so macOS and Windows warn before opening them.
 
+## Release
+
+Add `release-notes/<version>.md`, merge, then run the "Desktop" workflow on `main` with the version filled in. Its number must match `Cargo.toml`; a suffix such as `-beta` marks a preview.
+
 ## Keyboard
 
 Settings lists every shortcut. Ctrl is Cmd on macOS. The main ones: Ctrl+N new, Ctrl+R reply, Ctrl+E archive, Delete, Ctrl+K search, arrows to move through the list, Shift or Ctrl with a click to select several. In the editor: Ctrl+Enter sends, Ctrl+B, I and U format.
