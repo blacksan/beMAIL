@@ -1,46 +1,64 @@
 # beMAIL for Android
 
-Stage 1: the whole interface, running on example mail. **It connects to no server**, asks for no password and needs
-no permissions.
+A mail client for IMAP and POP3 accounts with a password, on the shared Rust engine (`crates/engine`). Gmail works
+with an app password. Browser sign-in (Gmail, Outlook) is not built; the screens say so.
 
 ## What works
 
-- Inbox across accounts with All, Unread, Work and Personal filters, search, pull to refresh, swipe to archive or
-  delete with undo
-- Starred, folders, accounts, settings (theme, wallpaper colours), licences
-- Reading mail: attachments, earlier messages, HTML bodies with JavaScript off and network blocked
-- Writing: new, reply and forward, From picker, Cc and Bcc, bold, italic, underline, bullets, drafts kept, send with undo
-- Add account screens. Connecting and browser sign-in say they arrive in the next version
-- The header slides away on scroll down and returns on scroll up; it stays put while TalkBack explores by touch
-- Phones, tablets (rail) and wide windows (list beside message)
+- Accounts: add (settings looked up from the address's domain, Gmail preset), edit, remove; POP3 options
+- Inbox across accounts, chips per account, folders, starred, search, conversations, lists of any size
+- Read, star, unread, archive, move, spam, delete, with undo; delete for good from the trash
+- Writing: new, reply, reply all, forward, attachments, formatting, drafts, send with undo, outbox; a message that may
+  or may not have left is marked and never sent again without asking
+- HTML mail sanitised in Rust and shown with JavaScript off; remote pictures on request
+- Opening and saving attachments; `mailto:` links and sharing into the app
+- IMAP push while the app is open, a background check with WorkManager, notifications with a channel per account
+- Demo mail, offered on the first screen, to look around without an account
 
-Demo only: the mail, sending, attachment downloads, storage figures and download progress. Changes to mail last until
-the app is closed; drafts and settings are saved.
+Privacy: see [PRIVACY.md](PRIVACY.md).
+
+## Certificates and passwords
+
+Server certificates are checked with the phone's own trust store (`rustls-platform-verifier`; its Android AAR is kept
+in `maven/`, and must match the crate in `Cargo.lock`). Passwords are stored by `KeystoreSecrets` in `core/engine`.
 
 ## Build
 
-JDK 21, Gradle 9.3.1 and the Android SDK (compileSdk 37). There is no wrapper.
+JDK 21, Gradle 9.3.1 (there is no wrapper), the Android SDK (compileSdk 37) and NDK, Rust with the targets
+`aarch64-linux-android`, `armv7-linux-androideabi` and `x86_64-linux-android`, and `cargo install cargo-ndk`.
 
+    android/tools/build_native.sh        # libraries, Kotlin bindings and licence notices
     cd android
     gradle testDebugUnitTest :app:lintRelease :app:assembleRelease
 
-Screenshots land in `app/build/screenshots`. CI signs with `KEYSTORE_BASE64` if set, else the debug key.
-`tools/gen_icons.py` regenerates the icons from `design/icons.py`.
+Screenshots land in `app/build/screenshots`. `tools/gen_icons.py` regenerates the icons from `design/icons.py`.
+
+## Tests
+
+- `cargo test -p bemail-engine -p bemail-mobile`
+- JVM tests of the mapping, paging, drafts and view models, and screenshot tests of the screens
+- `tools/smoke.py`: the release APK on an emulator, in demo mail
+- `tools/e2e.py`: the `e2e` build (the release build that also trusts a throwaway test authority) on an emulator,
+  against Dovecot (IMAP, POP3) and an SMTP server on the CI runner, ending with a search of the device log and the
+  app's files for the test passwords
 
 ## Release
 
-Add `release-notes/<version>.md`, merge, then either push the tag
-`android-v<version>` or run the Android workflow on `main` with the version filled in. CI builds it, tests it on an emulator and
-publishes the APK. Versions with a dash (`0.1.0-demo`) are marked as previews.
+Add `release-notes/<version>.md`, merge, then push the tag `android-v<version>` or run the Android workflow on `main`
+with the version filled in. Versions with a dash (`1.0.0-rc.1`) are previews. A version without a dash is a full
+release and **needs the signing key**; the workflow refuses it otherwise. Set these repository secrets:
+
+- `KEYSTORE_BASE64`: the keystore file, base64 encoded
+- `KEYSTORE_PASSWORD`, and `KEY_ALIAS` (default `bemail`) and `KEY_PASSWORD` (default: the keystore password)
+
+Make a keystore once, and keep it and its password safe (updates must be signed with the same key):
+
+    keytool -genkeypair -keystore release.jks -alias bemail -keyalg RSA -keysize 4096 -validity 10000
+    base64 -w0 release.jks
 
 ## Layout
 
-- `app`: activity, navigation (Navigation 3), manual dependency injection
-- `core/model`, `core/data` (repository interfaces and the demo mail), `core/datastore`, `core/designsystem`, `core/ui`
+- `app`: activity, navigation (Navigation 3), wiring, background work, notifications
+- `core/model`, `core/data` (repository interfaces and the demo mail), `core/engine` (the Rust engine),
+  `core/datastore`, `core/designsystem`, `core/ui`
 - `feature/inbox`, `message`, `compose`, `accounts`, `settings`
-
-## Stage 2
-
-Implement `MailRepository` over the shared Rust engine (IMAP, POP3, SMTP) through UniFFI, add the `INTERNET`
-permission, OAuth 2.0 sign-in in the system browser for Gmail and Outlook, and keep credentials in the Android
-Keystore.

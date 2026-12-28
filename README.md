@@ -2,7 +2,8 @@
 
 An email client for Android, macOS, Windows and Linux. Works with Gmail, Outlook and any IMAP or POP3 mailbox.
 
-**Status:** design stage, plus a desktop test app in `spike/desktop`.
+**Status:** the Android app reads and sends real mail (IMAP, POP3 and SMTP with a password) and is being prepared for
+1.0.0; see `android/README.md`. The desktop app is in `desktop/`. Browser sign-in for Gmail and Outlook is not built yet.
 
 ## Planned
 

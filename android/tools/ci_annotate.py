@@ -34,7 +34,14 @@ for path in glob.glob("**/build/test-results/**/*.xml", recursive=True):
 
 log = pathlib.Path(sys.argv[1]).read_text(errors="replace").split("\n")
 errors = [l for l in log if re.match(r"(e: |error(\[E\d+\])?:|ERROR:|AAPT:|w: .*error|--> )", l.strip())]
-lint = [l for l in log if re.search(r": Error: ", l)]
+# The console only shows lint's first error; its report has all of them, with the offending lines.
+tail = log[-60:]
+for report in glob.glob("**/lint-results-*.txt", recursive=True):
+    log += pathlib.Path(report).read_text(errors="replace").split("\n")
+lint = []
+for i, l in enumerate(log):
+    if ": Error: " in l and l.strip() not in lint:
+        lint += [l.strip(), *(x.rstrip() for x in log[i + 1:i + 2])]
 wrong = []
 for i, l in enumerate(log):
     if l.startswith("* What went wrong"):
@@ -42,5 +49,5 @@ for i, l in enumerate(log):
 
 emit("Compile", errors, 3)
 emit("Tests", failures, 4)
-emit("Lint", lint, 1)
-emit("Gradle", wrong or log[-60:], 2)
+emit("Lint", lint, 3)
+emit("Gradle", wrong or tail, 2)
