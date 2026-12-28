@@ -23,8 +23,8 @@ android {
             if (keystoreFile.exists()) {
                 storeFile = keystoreFile
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS") ?: "bemail"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")?.ifEmpty { null } ?: "bemail"
+                keyPassword = System.getenv("KEY_PASSWORD")?.ifEmpty { null } ?: System.getenv("KEYSTORE_PASSWORD")
             }
         }
     }
