@@ -1,5 +1,22 @@
 //! beMAIL's mail engine, shared by the desktop apps and (through UniFFI) Android.
 
 pub mod api;
+mod auth;
+mod compose;
+mod discover;
+mod engine;
+mod imap;
+mod mime;
+mod mutf7;
+mod net;
+mod pop3;
+mod secrets;
+mod sender;
+mod smtp;
+mod store;
 
 pub use api::*;
+pub use engine::{Engine, EngineOptions};
+#[cfg(all(feature = "keychain", not(target_os = "android")))]
+pub use secrets::KeychainSecrets;
+pub use secrets::MemorySecrets;

@@ -1,0 +1,892 @@
+//! The engine: the [`MailService`] over the store, and one thread per account plus one
+//! for the outbox.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use crate::api::*;
+use crate::auth::Credentials;
+use crate::imap::{Client, sync as imap_sync};
+use crate::net::Network;
+use crate::store::{OpKind, Outgoing, Store, io_error, now};
+use crate::{compose, discover, mime, pop3, sender, smtp};
+
+/// Settings that apps normally leave alone.
+#[derive(Clone)]
+pub struct EngineOptions {
+    /// Extra certificate authorities to trust, DER encoded. For tests and private servers.
+    pub extra_roots: Vec<Vec<u8>>,
+    /// `host:port` pairs to connect to another address instead. For tests.
+    pub resolve: Vec<(String, SocketAddr)>,
+    /// How long a server may be silent in the middle of something.
+    pub network_timeout: Duration,
+    /// The first wait before sending again; it doubles each time.
+    pub retry_delay: Duration,
+    /// How often to renew IDLE. Servers drop it after 29 minutes.
+    pub idle_refresh: Duration,
+    /// Overrides every account's check interval.
+    pub check_interval: Option<Duration>,
+}
+
+impl Default for EngineOptions {
+    fn default() -> Self {
+        Self {
+            extra_roots: Vec::new(),
+            resolve: Vec::new(),
+            network_timeout: Duration::from_secs(60),
+            retry_delay: Duration::from_secs(30),
+            idle_refresh: Duration::from_secs(28 * 60),
+            check_interval: None,
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Wakes a worker thread.
+#[derive(Default)]
+pub(crate) struct Signal {
+    /// Something to do.
+    pub wake: AtomicBool,
+    /// The user asked for a check of everything.
+    full: AtomicBool,
+    mutex: Mutex<()>,
+    condvar: Condvar,
+}
+
+impl Signal {
+    fn notify(&self) {
+        self.wake.store(true, Ordering::SeqCst);
+        let _guard = lock(&self.mutex);
+        self.condvar.notify_all();
+    }
+
+    pub fn wait(&self, limit: Duration) {
+        let guard = lock(&self.mutex);
+        let _ = self
+            .condvar
+            .wait_timeout_while(guard, limit, |()| !self.wake.load(Ordering::SeqCst));
+    }
+}
+
+struct Worker {
+    signal: Arc<Signal>,
+    cancel: Arc<AtomicBool>,
+    thread: JoinHandle<()>,
+}
+
+impl Worker {
+    fn stop(self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        self.signal.notify();
+        let _ = self.thread.join();
+    }
+}
+
+pub(crate) struct Inner {
+    pub store: Store,
+    pub network: Network,
+    pub options: EngineOptions,
+    pub stop: Arc<AtomicBool>,
+    pub sender: Signal,
+    secrets: Arc<dyn SecretStore>,
+    install: String,
+    events: Mutex<Vec<async_channel::Sender<Event>>>,
+    /// Events from start-up, for the first listener.
+    missed: Mutex<Vec<Event>>,
+    states: Mutex<HashMap<AccountId, SyncState>>,
+    notices: Mutex<HashMap<AccountId, String>>,
+    workers: Mutex<HashMap<AccountId, Worker>>,
+}
+
+impl Inner {
+    pub fn emit(&self, event: Event) {
+        lock(&self.events).retain(|s| s.try_send(event.clone()).is_ok());
+    }
+
+    pub fn wake(&self, account: AccountId) {
+        if let Some(w) = lock(&self.workers).get(&account) {
+            w.signal.notify();
+        }
+    }
+
+    fn secret_key(&self, account: AccountId) -> String {
+        format!("{}/{account}", self.install)
+    }
+
+    pub fn credentials(&self, account: AccountId, s: &AccountSettings) -> Result<Credentials> {
+        let secret = self
+            .secrets
+            .get(&self.secret_key(account))?
+            .ok_or(Error::Auth)?;
+        Credentials::password(&s.username, &secret)
+    }
+
+    fn set_state(&self, account: AccountId, state: SyncState) {
+        let changed = {
+            let mut states = lock(&self.states);
+            let old = states.insert(account, state.clone());
+            old != Some(state)
+        };
+        if changed {
+            self.emit(Event::AccountsChanged);
+        }
+    }
+
+    fn mail_changed(&self, account: AccountId, new: Vec<MessageId>) {
+        self.emit(Event::MailChanged { account, new });
+    }
+
+    fn note(&self, account: AccountId, notice: Option<String>) {
+        if let Some(n) = notice {
+            lock(&self.notices).insert(account, n);
+            self.emit(Event::AccountsChanged);
+        }
+    }
+
+    fn interval(&self, s: &AccountSettings) -> Duration {
+        self.options.check_interval.unwrap_or_else(|| {
+            Duration::from_secs(u64::from(s.check_every_minutes.clamp(1, 24 * 60)) * 60)
+        })
+    }
+
+    fn imap_connect(
+        &self,
+        id: AccountId,
+        s: &AccountSettings,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Client> {
+        let creds = self.credentials(id, s)?;
+        Client::connect(
+            &self.network,
+            &s.incoming,
+            cancel,
+            &creds,
+            self.store.dir.join("tmp"),
+        )
+    }
+
+    fn sync_one(&self, client: &mut Client, account: AccountId, folder: FolderId) -> Result<()> {
+        let result = imap_sync::sync_folder(
+            client,
+            &self.store,
+            folder,
+            imap_sync::Progress {
+                changed: &mut |new| self.mail_changed(account, new),
+                at: &mut |done, total| {
+                    if total > 100 {
+                        self.set_state(account, SyncState::Syncing { done, total });
+                    }
+                },
+            },
+        );
+        match result {
+            // One folder the server will not open must not stop the others.
+            Err(Error::Server(_) | Error::NotFound) => {
+                log::warn!("a folder could not be checked");
+                Ok(())
+            }
+            other => other,
+        }
+    }
+
+    /// One connection's life: runs until cancelled or something fails.
+    fn imap_session(
+        &self,
+        id: AccountId,
+        s: &AccountSettings,
+        signal: &Signal,
+        cancel: &Arc<AtomicBool>,
+        connected: &mut bool,
+    ) -> Result<()> {
+        let mut client = self.imap_connect(id, s, cancel.clone())?;
+        let interval = self.interval(s);
+        let mut next_full = Instant::now();
+        let mut bodies: Vec<FolderId> = Vec::new();
+        while !cancel.load(Ordering::SeqCst) {
+            signal.wake.store(false, Ordering::SeqCst);
+            let full = signal.full.swap(false, Ordering::SeqCst) || Instant::now() >= next_full;
+            let mut notice = None;
+            let touched = imap_sync::replay(&mut client, &self.store, id, &mut notice)?;
+            self.note(id, notice);
+            if full {
+                let list = imap_sync::list_folders(&mut client)?;
+                if self.store.apply_folder_list(id, &list)? {
+                    self.emit(Event::AccountsChanged);
+                }
+                let folders = self.store.folder_states(id)?;
+                for f in &folders {
+                    self.sync_one(&mut client, id, f.id)?;
+                    // The inbox comes first; queued changes should not wait for the rest.
+                    if signal.wake.load(Ordering::SeqCst) {
+                        let mut notice = None;
+                        signal.wake.store(false, Ordering::SeqCst);
+                        for done in imap_sync::replay(&mut client, &self.store, id, &mut notice)? {
+                            self.sync_one(&mut client, id, done)?;
+                        }
+                        self.note(id, notice);
+                    }
+                }
+                bodies = folders.iter().map(|f| f.id).collect();
+                next_full = Instant::now() + interval;
+            } else {
+                let inbox = self.store.role_folder(id, FolderRole::Inbox)?;
+                let mut changed: Vec<FolderId> = inbox.into_iter().collect();
+                changed.extend(touched.into_iter().filter(|f| Some(*f) != inbox));
+                for folder in changed {
+                    self.sync_one(&mut client, id, folder)?;
+                    if !bodies.contains(&folder) {
+                        bodies.insert(0, folder);
+                    }
+                }
+            }
+            while let Some(&folder) = bodies.first() {
+                let Ok(state) = self.store.folder_state(folder) else {
+                    bodies.remove(0);
+                    continue;
+                };
+                let newest = if state.role == FolderRole::Inbox {
+                    200
+                } else {
+                    30
+                };
+                let finished = imap_sync::fetch_bodies(
+                    &mut client,
+                    &self.store,
+                    folder,
+                    newest,
+                    &signal.wake,
+                    &mut |new| self.mail_changed(id, new),
+                );
+                match finished {
+                    Ok(true) => {
+                        bodies.remove(0);
+                    }
+                    Ok(false) => break,
+                    Err(Error::Server(_) | Error::NotFound) => {
+                        bodies.remove(0);
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            self.set_state(id, SyncState::UpToDate { at: now() });
+            // Only a session that got this far resets the back-off.
+            *connected = true;
+            if signal.wake.load(Ordering::SeqCst) {
+                continue;
+            }
+            let until_full = next_full.saturating_duration_since(Instant::now());
+            let inbox = self
+                .store
+                .role_folder(id, FolderRole::Inbox)?
+                .map(|f| self.store.folder_state(f))
+                .transpose()?;
+            match inbox {
+                Some(inbox) if client.has("IDLE") => {
+                    let now_there = client.select(&inbox.remote)?;
+                    // Something may have arrived since it was checked.
+                    if i64::from(now_there.exists) != inbox.server_total
+                        || (now_there.uidnext != 0 && now_there.uidnext != inbox.uidnext)
+                    {
+                        continue;
+                    }
+                    client.idle(until_full.min(self.options.idle_refresh), &signal.wake)?;
+                }
+                _ => signal.wait(until_full),
+            }
+        }
+        client.logout();
+        Ok(())
+    }
+
+    fn pop_check(
+        &self,
+        id: AccountId,
+        s: &AccountSettings,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<()> {
+        let creds = self.credentials(id, s)?;
+        let inbox = self
+            .store
+            .role_folder(id, FolderRole::Inbox)?
+            .ok_or(Error::NotFound)?;
+        let first = self.store.pop_seen(id)?.is_empty();
+        pop3::sync(
+            &self.network,
+            &s.incoming,
+            cancel.clone(),
+            &creds,
+            pop3::Check {
+                store: &self.store,
+                account: id,
+                inbox,
+                options: s.pop3.clone().unwrap_or(Pop3Options {
+                    leave_on_server: true,
+                    delete_after_days: None,
+                }),
+                progress: &mut |done, total, fresh| {
+                    if total > 20 {
+                        self.set_state(id, SyncState::Syncing { done, total });
+                    }
+                    if !fresh.is_empty() {
+                        let new = if first { Vec::new() } else { fresh.to_vec() };
+                        self.mail_changed(id, new);
+                    }
+                },
+            },
+        )
+    }
+
+    fn run_account(&self, id: AccountId, signal: &Signal, cancel: &Arc<AtomicBool>) {
+        let mut failures = 0u32;
+        let mut offline_since = None;
+        while !cancel.load(Ordering::SeqCst) {
+            let Ok(settings) = self.store.account_settings(id) else {
+                return;
+            };
+            let mut connected = false;
+            let result = if settings.kind == AccountKind::Pop3 {
+                signal.wake.store(false, Ordering::SeqCst);
+                signal.full.store(false, Ordering::SeqCst);
+                self.pop_check(id, &settings, cancel).map(|()| {
+                    connected = true;
+                    self.set_state(id, SyncState::UpToDate { at: now() });
+                })
+            } else {
+                self.imap_session(id, &settings, signal, cancel, &mut connected)
+            };
+            if cancel.load(Ordering::SeqCst) {
+                return;
+            }
+            if connected {
+                failures = 0;
+                offline_since = None;
+            }
+            match result {
+                Ok(()) => signal.wait(self.interval(&settings)),
+                Err(
+                    e @ (Error::Auth
+                    | Error::Tls { .. }
+                    | Error::Secrets(_)
+                    | Error::Invalid { .. }),
+                ) => {
+                    self.set_state(id, SyncState::Failed(e));
+                    // Trying again by itself could lock the account: wait to be asked.
+                    while !signal.full.load(Ordering::SeqCst) && !cancel.load(Ordering::SeqCst) {
+                        signal.wake.store(false, Ordering::SeqCst);
+                        signal.wait(Duration::from_secs(3600));
+                    }
+                }
+                Err(_) => {
+                    let since = *offline_since.get_or_insert_with(now);
+                    self.set_state(id, SyncState::Offline { since });
+                    let delay = Duration::from_secs((5u64 << failures.min(6)).min(300));
+                    failures += 1;
+                    signal.wake.store(false, Ordering::SeqCst);
+                    signal.wait(delay);
+                }
+            }
+        }
+    }
+}
+
+pub struct Engine {
+    inner: Arc<Inner>,
+    sender: Option<JoinHandle<()>>,
+}
+
+impl Engine {
+    /// Opens the mail kept in `data_dir` and starts checking for new mail.
+    pub fn open(data_dir: PathBuf, secrets: Arc<dyn SecretStore>) -> Result<Engine> {
+        Self::open_with(data_dir, secrets, EngineOptions::default())
+    }
+
+    pub fn open_with(
+        data_dir: PathBuf,
+        secrets: Arc<dyn SecretStore>,
+        options: EngineOptions,
+    ) -> Result<Engine> {
+        let store = Store::open(data_dir)?;
+        let network = Network::new(
+            &options.extra_roots,
+            options.resolve.clone(),
+            options.network_timeout,
+        )?;
+        let missed = store
+            .recover_sending(sender::INTERRUPTED)?
+            .into_iter()
+            .map(|(account, subject)| Event::SendFailed {
+                account,
+                subject,
+                error: Error::Server(sender::INTERRUPTED.into()),
+            })
+            .collect();
+        store.clean_outbox_files()?;
+        let install = store.install_id()?;
+        let inner = Arc::new(Inner {
+            store,
+            network,
+            options,
+            stop: Arc::default(),
+            sender: Signal::default(),
+            secrets,
+            install,
+            events: Mutex::default(),
+            missed: Mutex::new(missed),
+            states: Mutex::default(),
+            notices: Mutex::default(),
+            workers: Mutex::default(),
+        });
+        let mut engine = Engine {
+            inner,
+            sender: None,
+        };
+        let inner = engine.inner.clone();
+        engine.sender = Some(
+            thread::Builder::new()
+                .name("bemail-outbox".into())
+                .spawn(move || sender::run(&inner))
+                .map_err(io_error)?,
+        );
+        for (id, _) in engine.inner.store.all_settings()? {
+            engine.start(id)?;
+        }
+        Ok(engine)
+    }
+
+    fn start(&self, id: AccountId) -> Result<()> {
+        let inner = self.inner.clone();
+        let signal = Arc::new(Signal::default());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (s, c) = (signal.clone(), cancel.clone());
+        let thread = thread::Builder::new()
+            .name(format!("bemail-account-{id}"))
+            .spawn(move || inner.run_account(id, &s, &c))
+            .map_err(io_error)?;
+        lock(&self.inner.workers).insert(
+            id,
+            Worker {
+                signal,
+                cancel,
+                thread,
+            },
+        );
+        Ok(())
+    }
+
+    fn halt(&self, id: AccountId) {
+        let worker = lock(&self.inner.workers).remove(&id);
+        if let Some(w) = worker {
+            w.stop();
+        }
+    }
+
+    /// Why a draft came back from the outbox, or why it is still waiting there.
+    pub fn draft_error(&self, id: DraftId) -> Result<Option<String>> {
+        self.inner.store.draft_error(id)
+    }
+
+    /// The draft behind a row of [`Scope::Outbox`], for [`MailService::cancel_send`].
+    pub fn outbox_draft(&self, id: MessageId) -> Option<DraftId> {
+        (id < 0).then_some(-id)
+    }
+
+    /// Something the user should know about an account, such as a change the server
+    /// refused. Cleared by reading it.
+    pub fn take_notice(&self, account: AccountId) -> Option<String> {
+        lock(&self.inner.notices).remove(&account)
+    }
+
+    fn changed(&self, accounts: Vec<AccountId>) {
+        for account in accounts {
+            self.inner.mail_changed(account, Vec::new());
+            self.inner.wake(account);
+        }
+    }
+
+    fn validate(settings: &AccountSettings) -> Result<()> {
+        match settings.kind {
+            AccountKind::Gmail => return Err(Error::Unsupported("Signing in with Google")),
+            AccountKind::Outlook => return Err(Error::Unsupported("Signing in with Microsoft")),
+            AccountKind::Imap | AccountKind::Pop3 => {}
+        }
+        compose::check_address("email", &settings.email)?;
+        for (field, server) in [
+            ("incoming", &settings.incoming),
+            ("outgoing", &settings.outgoing),
+        ] {
+            let host = &server.host;
+            if host.is_empty()
+                || host.chars().any(|c| c.is_whitespace() || c.is_control())
+                || server.port == 0
+            {
+                return Err(Error::Invalid {
+                    field,
+                    reason: "enter the server's name and port".into(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Downloads the body of a message that so far only has headers.
+    fn fetch_now(&self, id: MessageId) -> Result<()> {
+        let inner = &self.inner;
+        let location = inner.store.location(id)?;
+        if location.raw.is_some() {
+            return Ok(());
+        }
+        let settings = inner.store.account_settings(location.account)?;
+        if settings.kind == AccountKind::Pop3 {
+            return Ok(());
+        }
+        let (folder, uid, uidvalidity) = inner.store.server_place_of(id)?;
+        let folder = inner.store.folder_state(folder)?;
+        let mut client = inner.imap_connect(location.account, &settings, inner.stop.clone())?;
+        let selected = client.select(&folder.remote)?;
+        let uid = match uid {
+            Some(uid) if uidvalidity == selected.uidvalidity => Some(uid),
+            Some(_) => None,
+            None => imap_sync::find_uid(&mut client, &location.message_id, location.size)?,
+        };
+        let found = match uid {
+            Some(uid) => imap_sync::fetch_body(&mut client, &inner.store, id, uid)?,
+            None => false,
+        };
+        client.logout();
+        if !found {
+            return Err(Error::NotFound);
+        }
+        self.inner.mail_changed(location.account, Vec::new());
+        Ok(())
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.inner.stop.store(true, Ordering::SeqCst);
+        self.inner.sender.notify();
+        let workers: Vec<Worker> = lock(&self.inner.workers).drain().map(|(_, w)| w).collect();
+        for w in &workers {
+            w.cancel.store(true, Ordering::SeqCst);
+            w.signal.notify();
+        }
+        for w in workers {
+            w.stop();
+        }
+        if let Some(t) = self.sender.take() {
+            let _ = t.join();
+        }
+        lock(&self.inner.events).clear();
+    }
+}
+
+impl MailService for Engine {
+    fn events(&self) -> async_channel::Receiver<Event> {
+        let (sender, receiver) = async_channel::unbounded();
+        for event in lock(&self.inner.missed).drain(..) {
+            let _ = sender.try_send(event);
+        }
+        lock(&self.inner.events).push(sender);
+        receiver
+    }
+
+    fn accounts(&self) -> Result<Vec<Account>> {
+        let states = lock(&self.inner.states).clone();
+        self.inner
+            .store
+            .all_settings()?
+            .into_iter()
+            .map(|(id, settings)| {
+                Ok(Account {
+                    id,
+                    settings,
+                    state: states.get(&id).cloned().unwrap_or(SyncState::New),
+                    unread: self.inner.store.account_unread(id)?,
+                })
+            })
+            .collect()
+    }
+
+    fn folders(&self) -> Result<Vec<Folder>> {
+        self.inner.store.folders()
+    }
+
+    fn counts(&self) -> Result<Counts> {
+        self.inner.store.counts()
+    }
+
+    fn discover(&self, email: &str) -> Result<Option<AccountSettings>> {
+        discover::discover(&self.inner.network, email, self.inner.stop.clone())
+    }
+
+    fn test_account(&self, settings: &AccountSettings, secret: &Secret) -> Result<()> {
+        Self::validate(settings)?;
+        let inner = &self.inner;
+        let creds = Credentials::password(&settings.username, secret)?;
+        let cancel = inner.stop.clone();
+        if settings.kind == AccountKind::Pop3 {
+            pop3::check(&inner.network, &settings.incoming, cancel.clone(), &creds)?;
+        } else {
+            Client::connect(
+                &inner.network,
+                &settings.incoming,
+                cancel.clone(),
+                &creds,
+                inner.store.dir.join("tmp"),
+            )?
+            .logout();
+        }
+        smtp::check(&inner.network, &settings.outgoing, cancel, &creds)
+    }
+
+    fn add_account(&self, settings: AccountSettings, secret: Secret) -> Result<AccountId> {
+        self.test_account(&settings, &secret)?;
+        let id = self.inner.store.insert_account(&settings)?;
+        if let Err(e) = self.inner.secrets.set(&self.inner.secret_key(id), &secret) {
+            self.inner.store.delete_account(id)?;
+            return Err(e);
+        }
+        self.start(id)?;
+        self.inner.emit(Event::AccountsChanged);
+        Ok(id)
+    }
+
+    fn update_account(
+        &self,
+        id: AccountId,
+        settings: AccountSettings,
+        secret: Option<Secret>,
+    ) -> Result<()> {
+        let old = self.inner.store.account_settings(id)?;
+        if old.kind != settings.kind {
+            return Err(Error::Invalid {
+                field: "kind",
+                reason: "remove the account and add it again to change its type".into(),
+            });
+        }
+        let sign_in_changed = secret.is_some()
+            || old.incoming != settings.incoming
+            || old.outgoing != settings.outgoing
+            || old.username != settings.username;
+        if sign_in_changed {
+            let stored;
+            let test_with = match &secret {
+                Some(s) => s,
+                None => {
+                    stored = self
+                        .inner
+                        .secrets
+                        .get(&self.inner.secret_key(id))?
+                        .ok_or(Error::Auth)?;
+                    &stored
+                }
+            };
+            self.test_account(&settings, test_with)?;
+        } else {
+            Self::validate(&settings)?;
+        }
+        let other_mailbox =
+            old.incoming.host != settings.incoming.host || old.username != settings.username;
+        self.halt(id);
+        let result = secret
+            .map_or(Ok(()), |s| {
+                self.inner.secrets.set(&self.inner.secret_key(id), &s)
+            })
+            .and_then(|()| {
+                self.inner
+                    .store
+                    .update_account(id, &settings, other_mailbox)
+            });
+        self.start(id)?;
+        self.inner.emit(Event::AccountsChanged);
+        result
+    }
+
+    fn remove_account(&self, id: AccountId) -> Result<()> {
+        self.inner.store.account_settings(id)?;
+        self.halt(id);
+        self.inner.store.delete_account(id)?;
+        self.inner.store.clean_outbox_files()?;
+        lock(&self.inner.states).remove(&id);
+        let secret = self.inner.secrets.delete(&self.inner.secret_key(id));
+        self.inner.emit(Event::AccountsChanged);
+        self.inner.emit(Event::DraftsChanged);
+        secret
+    }
+
+    fn sync(&self, account: Option<AccountId>) -> Result<()> {
+        for (id, w) in lock(&self.inner.workers).iter() {
+            if account.is_none_or(|a| a == *id) {
+                w.signal.full.store(true, Ordering::SeqCst);
+                w.signal.notify();
+            }
+        }
+        self.inner.store.hurry_retries()?;
+        self.inner.sender.notify();
+        Ok(())
+    }
+
+    fn list(&self, query: &Query) -> Result<Vec<MessageId>> {
+        self.inner.store.list(query)
+    }
+
+    fn rows(&self, ids: &[MessageId]) -> Result<Vec<MessageRow>> {
+        self.inner.store.rows(ids)
+    }
+
+    fn message(&self, id: MessageId) -> Result<Message> {
+        if id > 0 {
+            self.fetch_now(id)?;
+        }
+        self.inner.store.message(id)
+    }
+
+    fn conversation(&self, id: MessageId) -> Result<Vec<MessageRow>> {
+        if id < 0 {
+            return Ok(Vec::new());
+        }
+        self.inner.store.conversation(id)
+    }
+
+    fn save_attachment(&self, id: AttachmentId, to: PathBuf) -> Result<()> {
+        let (message, part) = self.inner.store.attachment(id)?;
+        let raw = self
+            .inner
+            .store
+            .location(message)?
+            .raw
+            .ok_or(Error::NotFound)?;
+        let bytes = std::fs::read(self.inner.store.mail_path(&raw)).map_err(io_error)?;
+        let data = mime::attachment_bytes(&bytes, part).ok_or(Error::NotFound)?;
+        // Written beside the target first, so a full disk leaves no half file.
+        let mut temp = to.clone().into_os_string();
+        temp.push(format!(".{}.part", crate::store::random_hex()));
+        let temp = PathBuf::from(temp);
+        std::fs::write(&temp, data)
+            .and_then(|()| std::fs::rename(&temp, &to))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&temp);
+                io_error(e)
+            })
+    }
+
+    fn set_read(&self, ids: &[MessageId], read: bool) -> Result<()> {
+        let accounts = self.inner.store.set_flag(ids, OpKind::Read, read)?;
+        self.changed(accounts);
+        Ok(())
+    }
+
+    fn set_starred(&self, ids: &[MessageId], starred: bool) -> Result<()> {
+        let accounts = self.inner.store.set_flag(ids, OpKind::Star, starred)?;
+        self.changed(accounts);
+        Ok(())
+    }
+
+    fn move_to(&self, ids: &[MessageId], folder: FolderId) -> Result<()> {
+        let accounts = self.inner.store.move_to(ids, folder)?;
+        self.changed(accounts);
+        Ok(())
+    }
+
+    fn move_to_role(&self, ids: &[MessageId], role: FolderRole) -> Result<()> {
+        let accounts = self.inner.store.move_to_role(ids, role)?;
+        self.inner.emit(Event::AccountsChanged);
+        self.changed(accounts);
+        Ok(())
+    }
+
+    fn delete_forever(&self, ids: &[MessageId]) -> Result<()> {
+        for &id in ids.iter().filter(|&&i| i < 0) {
+            self.delete_draft(-id)?;
+        }
+        let accounts = self.inner.store.delete_forever(ids)?;
+        self.changed(accounts);
+        Ok(())
+    }
+
+    fn drafts(&self) -> Result<Vec<Draft>> {
+        self.inner.store.drafts()
+    }
+
+    fn save_draft(&self, draft: Draft) -> Result<DraftId> {
+        let id = self.inner.store.save_draft(&draft)?;
+        self.inner.emit(Event::DraftsChanged);
+        Ok(id)
+    }
+
+    fn delete_draft(&self, id: DraftId) -> Result<()> {
+        self.inner.store.delete_draft(id)?;
+        self.inner.emit(Event::DraftsChanged);
+        Ok(())
+    }
+
+    fn send(&self, mut draft: Draft, delay_seconds: u32) -> Result<DraftId> {
+        let store = &self.inner.store;
+        let settings = store.account_settings(draft.account)?;
+        compose::recipients(&draft)?;
+        for path in &draft.attachments {
+            if !path.is_file() {
+                return Err(Error::Invalid {
+                    field: "attachments",
+                    reason: "a file is missing".into(),
+                });
+            }
+        }
+        let id = store.save_draft(&draft)?;
+        draft.id = Some(id);
+        let attachments = store.keep_attachments(id, &draft.attachments)?;
+        let replying = matches!(draft.kind, ComposeKind::Reply | ComposeKind::ReplyAll);
+        let thread = draft
+            .source
+            .filter(|_| replying)
+            .and_then(|s| store.thread_headers(s).ok())
+            .filter(|(message_id, _)| !message_id.is_empty());
+        let (in_reply_to, references) = match thread {
+            Some((message_id, mut references)) => {
+                references.retain(|r| *r != message_id);
+                references.push(message_id.clone());
+                (Some(message_id), references)
+            }
+            None => (None, Vec::new()),
+        };
+        let sender = Address {
+            name: settings.display_name,
+            email: settings.email,
+        };
+        let built = compose::build(
+            &sender,
+            &draft,
+            &attachments,
+            in_reply_to.as_deref(),
+            &references,
+        )?;
+        store.queue_draft(
+            id,
+            &Outgoing {
+                bytes: built.bytes,
+                message_id: built.message_id,
+            },
+            &attachments,
+            now() + i64::from(delay_seconds),
+        )?;
+        self.inner.emit(Event::DraftsChanged);
+        self.inner.sender.notify();
+        Ok(id)
+    }
+
+    fn cancel_send(&self, id: DraftId) -> Result<bool> {
+        let cancelled = self.inner.store.cancel_send(id)?;
+        if cancelled {
+            self.inner.emit(Event::DraftsChanged);
+        }
+        Ok(cancelled)
+    }
+}
