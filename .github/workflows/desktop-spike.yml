@@ -1,0 +1,85 @@
+name: Desktop spike
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - spike/desktop/**
+      - .github/workflows/desktop-spike.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spike/desktop
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spike/desktop
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-xcb-dev libfontconfig-dev mesa-vulkan-drivers xvfb openbox imagemagick dbus-x11
+
+      - name: Format and lint
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --check
+          cargo clippy --release --all-targets --locked -- -D warnings
+
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - run: mkdir -p out && cp target/release/bemail-desktop-spike* out/ && ls -la out
+
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1440x900x24 & sleep 2
+          export DISPLAY=:99
+          openbox & sleep 1
+          (sleep 12; import -window root out/screenshot.png) &
+          dbus-run-session -- out/bemail-desktop-spike --smoke out/smoke.json
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          (sleep 12; screencapture -x out/screenshot.png || true) &
+          out/bemail-desktop-spike --smoke out/smoke.json
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          (sleep 12; powershell -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(0,0,0,0,\$i.Size); \$i.Save('out/screenshot.png')" || true) &
+          out/bemail-desktop-spike.exe --smoke out/smoke.json
+
+      - name: Report
+        if: always()
+        run: cat out/smoke.json || echo "no report was written"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bemail-spike-${{ matrix.os }}
+          path: spike/desktop/out/
