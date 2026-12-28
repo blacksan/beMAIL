@@ -1,0 +1,204 @@
+{
+ "v": 3,
+ "attachments": {},
+ "boards": {
+  "Accounts.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 36,
+   "title": "Android · Accounts",
+   "w": 390,
+   "x": 1410,
+   "y": 0
+  },
+  "AddAccount.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 36,
+   "title": "Android · Other account, IMAP",
+   "w": 390,
+   "x": 1880,
+   "y": 0
+  },
+  "Compose.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 36,
+   "title": "Android · Reply",
+   "w": 390,
+   "x": 940,
+   "y": 0
+  },
+  "InboxLight.dc.html": {
+   "h": 844,
+   "radius": 36,
+   "title": "Android · Inbox, light",
+   "w": 390,
+   "x": 2350,
+   "y": 0
+  },
+  "MacCompose.dc.html": {
+   "h": 900,
+   "radius": 14,
+   "title": "Mac · Reply window, light",
+   "w": 1440,
+   "x": 1520,
+   "y": 1240
+  },
+  "MacInbox.dc.html": {
+   "h": 900,
+   "radius": 14,
+   "title": "Mac · Inbox",
+   "w": 1440,
+   "x": 0,
+   "y": 1240
+  },
+  "Main.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 36,
+   "title": "Android · Inbox",
+   "w": 390,
+   "x": 0,
+   "y": 0
+  },
+  "Message.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 36,
+   "title": "Android · Message",
+   "w": 390,
+   "x": 470,
+   "y": 0
+  },
+  "WindowsAccount.dc.html": {
+   "h": 900,
+   "radius": 14,
+   "title": "Windows · POP3 account",
+   "w": 1440,
+   "x": 1520,
+   "y": 2540
+  },
+  "WindowsInbox.dc.html": {
+   "h": 900,
+   "radius": 14,
+   "title": "Windows · Inbox, light",
+   "w": 1440,
+   "x": 0,
+   "y": 2540
+  },
+  "AndroidScrolled.dc.html": {
+   "x": 2820,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Android · Scrolling down, bar hidden",
+   "radius": 36
+  },
+  "AddProvider.dc.html": {
+   "x": 3290,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Android · Choose account type",
+   "radius": 36,
+   "is_interactive": true
+  },
+  "SignIn.dc.html": {
+   "x": 3760,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Android · Gmail sign-in",
+   "radius": 36,
+   "is_interactive": true
+  },
+  "LinuxInbox.dc.html": {
+   "x": 0,
+   "y": 3840,
+   "w": 1440,
+   "h": 900,
+   "title": "Linux · Inbox",
+   "radius": 14
+  },
+  "LinuxAdd.dc.html": {
+   "x": 1520,
+   "y": 3840,
+   "w": 1440,
+   "h": 900,
+   "title": "Linux · Add account, light",
+   "radius": 14
+  },
+  "SignInOutlook.dc.html": {
+   "x": 4230,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Android · Outlook sign-in",
+   "radius": 36,
+   "is_interactive": true
+  }
+ },
+ "createdOnFiles": {
+  "at": "2026-12-28T15:10:00Z",
+  "v": 1
+ },
+ "designSystems": [],
+ "launch": {
+  "view": "canvas"
+ },
+ "notes": {
+  "android": {
+   "kind": "title1",
+   "maxW": 2740,
+   "text": "Android",
+   "w": 240,
+   "x": 0,
+   "y": -260
+  },
+  "mac": {
+   "kind": "title1",
+   "maxW": 2740,
+   "text": "Mac",
+   "w": 240,
+   "x": 0,
+   "y": 980
+  },
+  "windows": {
+   "kind": "title1",
+   "maxW": 2740,
+   "text": "Windows",
+   "w": 240,
+   "x": 0,
+   "y": 2280
+  },
+  "linux": {
+   "x": 0,
+   "y": 3580,
+   "text": "Linux",
+   "kind": "title1",
+   "maxW": 2740,
+   "w": 240
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Message.dc.html",
+  "Compose.dc.html",
+  "Accounts.dc.html",
+  "AddAccount.dc.html",
+  "InboxLight.dc.html",
+  "MacInbox.dc.html",
+  "MacCompose.dc.html",
+  "WindowsInbox.dc.html",
+  "WindowsAccount.dc.html",
+  "AndroidScrolled.dc.html",
+  "AddProvider.dc.html",
+  "SignIn.dc.html",
+  "LinuxInbox.dc.html",
+  "LinuxAdd.dc.html",
+  "SignInOutlook.dc.html"
+ ],
+ "pages": [],
+ "title": "beMAIL screens"
+}
