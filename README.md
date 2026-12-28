@@ -2,7 +2,7 @@
 
 An email client for Android, macOS, Windows and Linux. Works with Gmail, Outlook and any IMAP or POP3 mailbox.
 
-**Status:** design stage. No app code yet.
+**Status:** design stage, plus a desktop test app in `spike/desktop`.
 
 ## Planned
 
