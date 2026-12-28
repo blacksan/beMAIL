@@ -109,7 +109,14 @@ fun AccountsScreen(
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
                 state.progress?.let { progress -> item(key = "progress") { Progress(progress) } }
                 item(key = "accounts") {
-                    SectionLabel("Your accounts")
+                    Row(
+                        Modifier.fillMaxWidth().padding(end = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        SectionLabel("Your accounts")
+                        Tag("Demo mail", scheme.secondary)
+                    }
                     AppCard(Modifier.padding(horizontal = 16.dp)) {
                         state.accounts.forEachIndexed { i, line ->
                             if (i > 0) RowDivider()
@@ -128,17 +135,6 @@ fun AccountsScreen(
                             Bar(0.41f)
                             Text("Demo figures. Keeps the last 90 days offline", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         }
-                    }
-                }
-                item(key = "demo") {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Tag("Demo mail", scheme.secondary)
-                        Text(
-                            "These accounts are examples. Real mail arrives in the next version.",
-                            Modifier.padding(top = 6.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
                     }
                 }
             }

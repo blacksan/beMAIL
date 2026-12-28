@@ -8,6 +8,7 @@ import com.bemail.core.data.SEND_UNDO_MILLIS
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.component.UiMessage
 import com.bemail.core.model.Account
+import com.bemail.core.model.Address
 import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.Draft
 import com.bemail.core.model.DraftAttachment
@@ -102,7 +103,7 @@ class ComposeViewModel(
         text = message.bodyText,
     )
 
-    fun displayName(email: String): String = repository.contact(email)?.name ?: email
+    fun contact(email: String): Address = repository.contact(email) ?: Address(email, email)
 
     fun update(change: (Draft) -> Draft) {
         val before = _state.value.draft ?: return
@@ -202,8 +203,13 @@ class ComposeViewModel(
         }
         dirty = false
         saveJob?.cancel()
-        val message = draft
-        appScope.launch { repository.queueSend(message) }
+        // A new message leaves the "new" slot at once, so composing again during the undo window starts clean.
+        val original = draft.id
+        val message = if (original == "new") draft.copy(id = "new-${clock.millis()}") else draft
+        appScope.launch {
+            if (message.id != original) drafts.delete(original)
+            repository.queueSend(message)
+        }
         messenger.show(
             UiMessage("Demo mail: nothing really leaves this phone", "Undo", millis = SEND_UNDO_MILLIS - 200) {
                 if (repository.cancelSend(message.id)) reopen(message.id)

@@ -11,7 +11,7 @@ class RichTextTest {
     @Test
     fun spansFollowEdits() {
         assertEquals(listOf(StyleSpan(9, 14, BOLD)), RichText.adjust("hello world", "oh hello world", bold))
-        assertEquals(listOf(StyleSpan(6, 12, BOLD)), RichText.adjust("hello world", "hello worlds", listOf(StyleSpan(6, 12, BOLD))))
+        assertEquals(listOf(StyleSpan(6, 12, BOLD)), RichText.adjust("hello world", "hello worXld", bold))
         assertEquals(emptyList<StyleSpan>(), RichText.adjust("hello world", "hello ", bold))
         assertEquals(bold, RichText.adjust("hello world", "hello world!", bold))
     }

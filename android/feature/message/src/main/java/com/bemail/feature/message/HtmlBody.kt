@@ -2,6 +2,7 @@ package com.bemail.feature.message
 
 import android.content.Intent
 import android.graphics.Color
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -10,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
@@ -52,9 +54,11 @@ fun HtmlBody(html: String, modifier: Modifier = Modifier) {
     val zoom = (LocalDensity.current.fontScale * 100).toInt()
     val document = remember(html, text, link) { wrapHtml(html, text, link) }
     AndroidView(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
             WebView(context).apply {
+                // Full width, as tall as the mail.
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 setBackgroundColor(Color.TRANSPARENT)
                 settings.javaScriptEnabled = false
                 settings.blockNetworkLoads = true

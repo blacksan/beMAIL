@@ -239,7 +239,7 @@ fun ComposeScreen(
         FloatingPill(Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 ToolButton("Attach a file", { picker.launch(arrayOf("*/*")) }, MaterialTheme.colorScheme.background) {
-                    Icon(BeIcons.Clip, null)
+                    Icon(BeIcons.Clip, null, tint = MaterialTheme.colorScheme.onSurface)
                 }
                 ToolButton("Bold", { format(TextStyleKind.BOLD) }) { Letter("B", TextStyle(fontWeight = FontWeight.ExtraBold)) }
                 ToolButton("Italic", { format(TextStyleKind.ITALIC) }) { Letter("I", TextStyle(fontStyle = FontStyle.Italic)) }
@@ -247,7 +247,7 @@ fun ComposeScreen(
                 ToolButton("Bulleted list", {
                     val (text, cursor) = RichText.toggleBullet(body.text, body.selection.min)
                     onBody(TextFieldValue(text, TextRange(cursor)))
-                }) { Icon(LineIcons.BulletList, null) }
+                }) { Icon(LineIcons.BulletList, null, tint = MaterialTheme.colorScheme.onSurface) }
                 ToolButton("Discard draft", { viewModel.discard(); onClose() }) {
                     Icon(BeIcons.Trash, null, tint = MaterialTheme.colorScheme.error)
                 }
@@ -311,7 +311,7 @@ private fun Fields(viewModel: ComposeViewModel, state: ComposeState, draft: Draf
         Column(Modifier.padding(vertical = 4.dp)) {
             Box(Modifier.clickable(onClickLabel = "Choose the sending account") { choosing = true }) {
                 FieldRow("From", trailing = { Icon(LineIcons.Down, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant) }) {
-                    Text(state.from?.email.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(state.from?.email.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                     state.accounts.forEach { account ->
@@ -369,7 +369,8 @@ private fun Recipients(
     FieldRow(label, trailing) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             chips.forEach { email ->
-                val name = viewModel.displayName(email)
+                val contact = viewModel.contact(email)
+                val name = contact.name
                 Row(
                     Modifier
                         .minimumInteractiveComponentSize()
@@ -381,7 +382,7 @@ private fun Recipients(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Avatar(com.bemail.core.model.Address(name, email), size = 26.dp)
+                    Avatar(contact, size = 26.dp)
                     Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

@@ -74,9 +74,39 @@ jobs:
           path: android/app/build/screenshots/*.png
           if-no-files-found: ignore
 
+  # Installs the minified release APK on an emulator: R8, WebView and state restoring are not covered by the JVM tests.
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bemail-android-${{ github.run_number }}
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          script: python3 android/tools/smoke.py apk/app-release.apk smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screenshots
+          path: smoke/*.png
+          if-no-files-found: ignore
+
   # Artifacts cannot be fetched from everywhere, so pull requests also get the pictures on a branch of their own.
   screenshots:
-    needs: build
+    needs: [build, smoke]
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -87,6 +117,11 @@ jobs:
         continue-on-error: true
         with:
           name: screenshots
+          path: shots
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: smoke-screenshots
           path: shots
       - name: Publish to ci-screenshots
         env:

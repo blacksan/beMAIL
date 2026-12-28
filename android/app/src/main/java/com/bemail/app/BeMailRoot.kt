@@ -1,5 +1,6 @@
 package com.bemail.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -254,6 +255,7 @@ private fun ListAndDetail(
         list(null) { push(MessageKey(it)) }
         return
     }
+    BackHandler(enabled = selected != null) { selected = null }
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.weight(0.42f).fillMaxHeight()) { list(selected) { selected = it } }
         Box(Modifier.weight(0.58f).fillMaxHeight()) {
