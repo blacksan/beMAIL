@@ -1,0 +1,88 @@
+name: Engine
+
+on:
+  pull_request:
+    paths: ["crates/engine/**", "Cargo.*", ".github/workflows/engine.yml"]
+  push:
+    branches: [main]
+    paths: ["crates/engine/**", "Cargo.*", ".github/workflows/engine.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup update stable --no-self-update && rustup component add rustfmt clippy
+      - name: Mail servers
+        run: sudo apt-get update && sudo apt-get install -y dovecot-imapd dovecot-pop3d
+      - name: Format, lint and test
+        env:
+          BEMAIL_REQUIRE_DOVECOT: "1"
+        run: |
+          set -o pipefail
+          {
+            cargo fmt --all --check &&
+            cargo clippy -p bemail-engine --all-targets --features keychain -- -D warnings &&
+            cargo test -p bemail-engine --no-fail-fast &&
+            cargo test -p bemail-engine --release --lib at_100k -- --nocapture
+          } 2>&1 | tee "$RUNNER_TEMP/log"
+      - name: Timings
+        run: grep -E "^(insert|list|50 rows|search|counts|folders)" "$RUNNER_TEMP/log" | sed 's/^/::notice title=100k::/'
+      - name: Explain the failure
+        if: failure()
+        run: python3 crates/engine/ci_annotate.py "$RUNNER_TEMP/log"
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup update stable --no-self-update
+      - name: Build and unit tests
+        run: |
+          set -o pipefail
+          {
+            cargo build -p bemail-engine --features keychain --all-targets &&
+            cargo test -p bemail-engine --lib
+          } 2>&1 | tee "$RUNNER_TEMP/log"
+      - name: Explain the failure
+        if: failure()
+        run: python3 crates/engine/ci_annotate.py "$RUNNER_TEMP/log"
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup update stable --no-self-update && rustup target add aarch64-linux-android
+      - name: Check for Android
+        run: |
+          set -o pipefail
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          cargo check -p bemail-engine --features keychain --target aarch64-linux-android 2>&1 | tee "$RUNNER_TEMP/log"
+      - name: Explain the failure
+        if: failure()
+        run: python3 crates/engine/ci_annotate.py "$RUNNER_TEMP/log"
