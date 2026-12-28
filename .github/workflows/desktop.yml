@@ -2,6 +2,11 @@ name: Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (e.g. 0.1.0-beta). Leave empty for a test build.
+        required: false
+        default: ""
   push:
     branches: [main]
     paths:
@@ -20,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 defaults:
@@ -175,3 +180,34 @@ jobs:
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
             commit -qm "Screenshots of ${{ github.event.pull_request.head.sha }}"
           git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" ci-desktop-screenshots
+
+  # Publishes the packages of a build that passed on all three systems.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && inputs.version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bemail-*
+          path: packages
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]] || { echo "::error::'$VERSION' is not a version"; exit 1; }
+          built=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "${VERSION%%-*}" = "$built" ] || { echo "::error::Cargo.toml says $built, not $VERSION"; exit 1; }
+          notes="$PWD/desktop/release-notes/$VERSION.md"
+          test -f "$notes"
+          cd packages
+          sha256sum * > SHA256SUMS.txt
+          flags=()
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "desktop-v$VERSION" ./* --target "$GITHUB_SHA" \
+            --title "beMAIL for desktop $VERSION" --notes-file "$notes" "${flags[@]}"
