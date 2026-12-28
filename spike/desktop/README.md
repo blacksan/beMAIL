@@ -32,7 +32,7 @@ This opens the window, loads every HTML sample, scrolls 6,000 rows, searches, wr
 ## HTML mail safety
 
 1. `ammonia` removes scripts, frames, forms, event handlers and remote images.
-2. A content security policy blocks all remote content, in case something slips through. It does not cover page redirects: on Windows a redirect reaches the server before the app can refuse it, so step 1 must always remove them.
+2. A content security policy blocks all remote content, in case something slips through. It does not cover page redirects: on Windows a redirect reaches the server before the app can refuse it, so step 1 must always remove them. Windows also opens empty connections to addresses it sees in raw mail, another reason step 1 comes first.
 3. JavaScript is off in the web view, and it cannot navigate. Links open in the browser.
 
 The check tests layer 2 on its own as well, and confirms that its listener would have noticed a request.
@@ -42,4 +42,5 @@ The check tests layer 2 on its own as well, and confirms that its listener would
 - On Linux the web view needs X11 or XWayland. The app picks XWayland by itself on Wayland desktops. With neither, HTML mail is meant to be shown as plain text; that path has not been tested on a real desktop.
 - The web view is a native layer, so menus drawn by GPUI cannot appear on top of it with the default backend. The `gpui-fast` backend claims to solve this; not tried yet.
 - `<style>` blocks in emails are removed. Inline styles stay. Real newsletters will need a CSS sanitiser.
+- Starting the web engine briefly blocks the window (about 0.1 s on Linux, 5 s on a cold GitHub Windows machine). The app does it just after launch. The real app should also give WebView2 a data folder in the user profile.
 - No formatting in the reply editor.

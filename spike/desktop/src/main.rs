@@ -207,6 +207,17 @@ fn main() -> Result<()> {
                 cx.activate(true);
                 if let Some(smoke) = smoke {
                     smoke::run(smoke, xwayland, window, mail, cx);
+                } else {
+                    cx.spawn(async move |cx| {
+                        let pause = std::time::Duration::from_millis(400);
+                        cx.background_executor().timer(pause).await;
+                        window
+                            .update(cx, |_, window, cx| {
+                                mail.update(cx, |mail, cx| mail.warm_webview(window, cx));
+                            })
+                            .ok();
+                    })
+                    .detach();
                 }
             });
         });

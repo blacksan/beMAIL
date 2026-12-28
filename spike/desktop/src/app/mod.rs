@@ -404,6 +404,20 @@ impl Mail {
         cx.notify();
     }
 
+    /// Starts the web engine before the first HTML mail needs it. It holds the UI
+    /// thread, most noticeably on a cold start of WebView2.
+    pub fn warm_webview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.no_webview.is_none() && self.webview.is_none() {
+            match webview::create(self.web_events.clone(), window, cx) {
+                Ok(view) => {
+                    view.update(cx, |view, _| view.hide());
+                    self.webview = Some(view);
+                }
+                Err(error) => eprintln!("web view unavailable: {error}"),
+            }
+        }
+    }
+
     fn load_into_webview(
         &mut self,
         document: &str,

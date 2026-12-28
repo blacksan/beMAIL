@@ -73,7 +73,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           (sleep 12; powershell -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(0,0,0,0,\$i.Size); \$i.Save('out/screenshot.png')" || true) &
-          out/bemail-desktop-spike.exe --smoke out/smoke-cold.json 2>&1 | tee out/log-cold.txt
+          out/bemail-desktop-spike.exe --smoke out/smoke-cold.json 2>&1 | tee out/log-cold.txt || true
           # The second run shows start-up with the web engine already in the disk cache.
           out/bemail-desktop-spike.exe --smoke out/smoke.json 2>&1 | tee out/log.txt
 

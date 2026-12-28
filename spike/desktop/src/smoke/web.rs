@@ -176,11 +176,17 @@ pub(super) async fn check(
             if result.script_executed {
                 report.failures.push(format!("{name}: a script ran"));
             }
-            if !result.requests_received.is_empty() {
-                report.failures.push(format!(
-                    "{name}: remote requests {:?}",
-                    result.requests_received
-                ));
+            // WebView2 opens bare connections ahead of time for raw remote URLs, before the
+            // CSP applies. Nothing is sent, but it is contact, so the app itself may not do it.
+            let requests: Vec<_> = result
+                .requests_received
+                .iter()
+                .filter(|hit| name == "app" || *hit != "(connect)")
+                .collect();
+            if !requests.is_empty() {
+                report
+                    .failures
+                    .push(format!("{name}: remote requests {requests:?}"));
             }
         }
         if !reached {
