@@ -272,6 +272,8 @@ pub struct Mail {
     pub composers: Vec<WeakEntity<compose::Compose>>,
     /// The next editor opens its file picker at once.
     pub attach_on_open: bool,
+    /// A mailto link received before the accounts were known.
+    pub waiting_mailto: Option<String>,
 
     pub webview: Option<Entity<WebView>>,
     /// How long creating the web view held up the UI thread.
@@ -407,6 +409,7 @@ impl Mail {
             accounts_view,
             composers: Vec::new(),
             attach_on_open: false,
+            waiting_mailto: None,
             webview: None,
             webview_create: None,
             no_webview: config.no_webview,
@@ -542,6 +545,9 @@ impl Mail {
                             this.view = View::AllInboxes;
                             this.chip = Chip::All;
                             this.refresh_view(true, cx);
+                        }
+                        if let Some(url) = this.waiting_mailto.take() {
+                            this.compose_mailto(&url, cx);
                         }
                         let accounts = this.accounts.clone();
                         this.accounts_view
@@ -1208,20 +1214,22 @@ impl Render for Mail {
             }
         });
         // A toast gets a strip of its own on the other screens, so it covers nothing there.
-        let body = body.when(
-            self.toast.is_some() && (self.screen != Screen::Mail || first_run),
-            |d| d.pb(px(88.)),
-        );
+        let strip = if self.toast.is_some() && (self.screen != Screen::Mail || first_run) {
+            px(72.)
+        } else {
+            px(0.)
+        };
+        let above_toast = || div().flex_1().min_w_0().min_h_0().flex().pb(strip);
         let body = if first_run {
-            body.child(self.accounts_view.clone())
+            body.child(above_toast().child(self.accounts_view.clone()))
         } else {
             let body = body.child(self.navigation(cx));
             match self.screen {
                 Screen::Mail => body
                     .child(self.list_column(window, cx))
                     .child(self.reader(window, cx)),
-                Screen::Accounts => body.child(self.accounts_view.clone()),
-                Screen::Settings => body.child(self.settings_screen(cx)),
+                Screen::Accounts => body.child(above_toast().child(self.accounts_view.clone())),
+                Screen::Settings => body.child(above_toast().child(self.settings_screen(cx))),
             }
         };
         div()

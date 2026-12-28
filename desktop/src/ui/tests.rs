@@ -242,3 +242,16 @@ fn a_menu_opens_and_escape_closes_it(cx: &mut TestAppContext) {
         assert_eq!(m.view, View::AllInboxes);
     });
 }
+
+#[gpui_kit::test]
+fn a_mail_link_given_at_launch_opens_the_editor(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.update(cx, |m, _, cx| {
+        // As at launch, before the accounts have been read.
+        m.accounts_loaded = false;
+        m.compose_mailto("mailto:a@example.com?subject=Hi", cx);
+        assert!(m.composers.is_empty());
+        m.refresh_accounts(cx);
+    });
+    app.wait(cx, "editor", |m| !m.composers.is_empty());
+}

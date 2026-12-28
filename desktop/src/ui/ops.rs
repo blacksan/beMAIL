@@ -416,10 +416,18 @@ impl Mail {
     }
 
     pub fn compose_mailto(&mut self, url: &str, cx: &mut Context<Self>) {
-        if let Some(account) = self.compose_account()
-            && let Some(draft) = mail::mailto(url, account)
-        {
-            self.open_composer(draft, cx);
+        // At launch the accounts are still being read; the link waits for them.
+        if !self.accounts_loaded {
+            self.waiting_mailto = Some(url.to_string());
+            return;
+        }
+        match self.compose_account() {
+            Some(account) => {
+                if let Some(draft) = mail::mailto(url, account) {
+                    self.open_composer(draft, cx);
+                }
+            }
+            None => self.show_toast(Toast::info("Add an account first.".into()), cx),
         }
     }
 
