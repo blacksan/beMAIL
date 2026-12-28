@@ -27,6 +27,11 @@ JDK 21, Gradle 9.3.1 and the Android SDK (compileSdk 37). There is no wrapper.
 Screenshots land in `app/build/screenshots`. CI signs with `KEYSTORE_BASE64` if set, else the debug key.
 `tools/gen_icons.py` regenerates the icons from `design/icons.py`.
 
+## Release
+
+Add `release-notes/<version>.md`, merge, then push the tag `android-v<version>`. CI builds it, tests it on an emulator and
+publishes the APK. Versions with a dash (`0.1.0-demo`) are marked as previews.
+
 ## Layout
 
 - `app`: activity, navigation (Navigation 3), manual dependency injection

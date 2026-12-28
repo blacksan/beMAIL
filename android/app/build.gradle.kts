@@ -15,7 +15,8 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "0.1.${System.getenv("VERSION_CODE") ?: "0"}-demo"
+        // A release tag such as android-v0.1.0-demo sets VERSION_NAME.
+        versionName = System.getenv("VERSION_NAME")?.ifEmpty { null } ?: "0.1.${System.getenv("VERSION_CODE") ?: "0"}-demo"
     }
 
     signingConfigs {
