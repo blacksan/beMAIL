@@ -1,0 +1,405 @@
+package com.bemail.feature.compose
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bemail.core.designsystem.component.AppCard
+import com.bemail.core.designsystem.component.FloatingPill
+import com.bemail.core.designsystem.component.PillIconButton
+import com.bemail.core.designsystem.component.PillTopBar
+import com.bemail.core.designsystem.component.RowDivider
+import com.bemail.core.designsystem.icon.BeIcons
+import com.bemail.core.designsystem.icon.LineIcons
+import com.bemail.core.designsystem.theme.AppTheme
+import com.bemail.core.model.ComposeMode
+import com.bemail.core.model.Draft
+import com.bemail.core.model.DraftAttachment
+import com.bemail.core.model.StyleSpan
+import com.bemail.core.model.TextStyleKind
+import com.bemail.core.ui.Avatar
+import com.bemail.core.ui.fileSize
+import kotlinx.coroutines.Dispatchers
+
+private fun styled(spans: List<StyleSpan>) = VisualTransformation { text ->
+    val out = AnnotatedString.Builder(text)
+    spans.forEach {
+        val start = it.start.coerceIn(0, text.length)
+        val end = it.end.coerceIn(start, text.length)
+        val style = when (it.style) {
+            TextStyleKind.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
+            TextStyleKind.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+            TextStyleKind.UNDERLINE -> SpanStyle(textDecoration = TextDecoration.Underline)
+        }
+        out.addStyle(style, start, end)
+    }
+    TransformedText(out.toAnnotatedString(), OffsetMapping.Identity)
+}
+
+private fun describe(resolver: ContentResolver, uri: Uri): DraftAttachment {
+    var name = uri.lastPathSegment ?: "Attachment"
+    var size = 0L
+    runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getString(0)?.let { name = it }
+                size = c.getLong(1)
+            }
+        }
+    }
+    return DraftAttachment(name, size, uri.toString())
+}
+
+@Composable
+fun ComposeScreen(
+    viewModel: ComposeViewModel,
+    mode: ComposeMode,
+    onClose: () -> Unit,
+    onUndoSend: (String) -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate)
+    val draft = state.draft
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.flush() }
+
+    var body by remember { mutableStateOf(TextFieldValue()) }
+    // The field is the source of truth once loaded; feeding the flow back would move the cursor while typing.
+    var loaded by remember { mutableStateOf(false) }
+    if (draft != null && !loaded) {
+        body = TextFieldValue(draft.body, TextRange(draft.body.length))
+        loaded = true
+    }
+
+    val resolver = LocalContext.current.contentResolver
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.attach(describe(resolver, uri))
+    }
+
+    fun onBody(value: TextFieldValue) {
+        val old = body.text
+        body = value
+        if (value.text != old) viewModel.update { it.copy(body = value.text, spans = RichText.adjust(old, value.text, it.spans)) }
+    }
+
+    var hint by remember { mutableStateOf<String?>(null) }
+    fun format(style: TextStyleKind) {
+        val selection = body.selection
+        if (selection.collapsed) {
+            hint = "Select some text first, then choose a style"
+        } else {
+            hint = null
+            viewModel.update { it.copy(spans = RichText.toggle(it.spans, selection.min, selection.max, style)) }
+        }
+    }
+
+    val title = when {
+        draft?.subject?.startsWith("Re:") == true || mode == ComposeMode.REPLY -> "Reply"
+        draft?.subject?.startsWith("Fwd:") == true || mode == ComposeMode.FORWARD -> "Forward"
+        else -> "New message"
+    }
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+        PillTopBar(
+            title = title,
+            subtitle = if (state.saved) "Draft saved" else "Demo mail",
+            navigation = { PillIconButton(LineIcons.Close, "Close and keep draft", { viewModel.flush(); onClose() }) },
+            action = {
+                PillIconButton(
+                    BeIcons.Send,
+                    "Send",
+                    { if (viewModel.send(onUndoSend)) onClose() },
+                    container = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    iconSize = 26.dp,
+                )
+            },
+        )
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val viewport = maxHeight
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (draft != null) {
+                    Fields(viewModel, state, draft)
+                    (state.error ?: hint)?.let {
+                        Text(
+                            it,
+                            Modifier.padding(horizontal = 4.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AppCard(Modifier.heightIn(min = (viewport - 200.dp).coerceAtLeast(220.dp))) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+                            Box {
+                                if (body.text.isEmpty()) {
+                                    Text("Write your message", style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+                                }
+                                BasicTextField(
+                                    value = body,
+                                    onValueChange = ::onBody,
+                                    textStyle = style,
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                                    visualTransformation = styled(draft.spans),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).semantics { contentDescription = "Message" },
+                                )
+                            }
+                            draft.quote?.let { QuoteBlock(it.author, it.time, it.text) }
+                            draft.attachments.forEach { file ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Icon(BeIcons.Options, null, tint = MaterialTheme.colorScheme.primary)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(file.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(fileSize(file.sizeBytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    PillIconButton(
+                                        LineIcons.Close,
+                                        "Remove ${file.name}",
+                                        { viewModel.update { it.copy(attachments = it.attachments - file) } },
+                                        container = AppTheme.extended.tonal,
+                                        size = 48.dp,
+                                        iconSize = 20.dp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        FloatingPill(Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                ToolButton("Attach a file", { picker.launch(arrayOf("*/*")) }, MaterialTheme.colorScheme.background) {
+                    Icon(BeIcons.Clip, null, tint = MaterialTheme.colorScheme.onSurface)
+                }
+                ToolButton("Bold", { format(TextStyleKind.BOLD) }) { Letter("B", TextStyle(fontWeight = FontWeight.ExtraBold)) }
+                ToolButton("Italic", { format(TextStyleKind.ITALIC) }) { Letter("I", TextStyle(fontStyle = FontStyle.Italic)) }
+                ToolButton("Underline", { format(TextStyleKind.UNDERLINE) }) { Letter("U", TextStyle(textDecoration = TextDecoration.Underline)) }
+                ToolButton("Bulleted list", {
+                    val (text, cursor) = RichText.toggleBullet(body.text, body.selection.min)
+                    onBody(TextFieldValue(text, TextRange(cursor)))
+                }) { Icon(LineIcons.BulletList, null, tint = MaterialTheme.colorScheme.onSurface) }
+                ToolButton("Discard draft", { viewModel.discard(); onClose() }) {
+                    Icon(BeIcons.Trash, null, tint = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+/** 48 dp wide so that six fit at 360 dp. */
+@Composable
+private fun ToolButton(label: String, onClick: () -> Unit, container: Color = Color.Transparent, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(container)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+@Composable
+private fun Letter(letter: String, style: TextStyle) {
+    Text(letter, style = MaterialTheme.typography.titleLarge.merge(style), color = MaterialTheme.colorScheme.onSurface)
+}
+
+@Composable
+private fun QuoteBlock(author: String, time: String, text: String) {
+    Column(Modifier.fillMaxWidth().background(AppTheme.extended.tonal, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text("$author, $time", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            text.removePrefix("Hi,").trim().replace(Regex("\\s+"), " "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FieldRow(label: String, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(label, Modifier.widthIn(min = 52.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f)) { content() }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun Fields(viewModel: ComposeViewModel, state: ComposeState, draft: Draft) {
+    var choosing by remember { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(draft.cc.isNotEmpty() || draft.bcc.isNotEmpty()) }
+    val scheme = MaterialTheme.colorScheme
+    AppCard {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Box(Modifier.clickable(onClickLabel = "Choose the sending account") { choosing = true }) {
+                FieldRow("From", trailing = { Icon(LineIcons.Down, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant) }) {
+                    Text(state.from?.email.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                    state.accounts.forEach { account ->
+                        DropdownMenuItem(
+                            text = { Text("${account.name} · ${account.email}") },
+                            onClick = {
+                                choosing = false
+                                viewModel.update { it.copy(accountId = account.id) }
+                            },
+                        )
+                    }
+                }
+            }
+            RowDivider()
+            Recipients(viewModel, Field.TO, "To", draft.to, draft.toInput) {
+                Text(
+                    "Cc Bcc",
+                    Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button) { more = !more },
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.primary,
+                )
+            }
+            if (more) {
+                RowDivider()
+                Recipients(viewModel, Field.CC, "Cc", draft.cc, draft.ccInput)
+                RowDivider()
+                Recipients(viewModel, Field.BCC, "Bcc", draft.bcc, draft.bccInput)
+            }
+            RowDivider()
+            FieldRow("Subject") {
+                BasicTextField(
+                    value = draft.subject,
+                    onValueChange = { text -> viewModel.update { it.copy(subject = text.replace("\n", " ")) } },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontWeight = FontWeight.SemiBold),
+                    cursorBrush = SolidColor(scheme.primary),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { contentDescription = "Subject" },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Recipients(
+    viewModel: ComposeViewModel,
+    field: Field,
+    label: String,
+    chips: List<String>,
+    input: String,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    FieldRow(label, trailing) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            chips.forEach { email ->
+                val contact = viewModel.contact(email)
+                val name = contact.name
+                Row(
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 34.dp)
+                        .clip(CircleShape)
+                        .background(AppTheme.extended.tonal)
+                        .clickable(onClickLabel = "Remove") { viewModel.remove(field, email) }
+                        .padding(start = 4.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Avatar(contact, size = 26.dp)
+                    Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            BasicTextField(
+                value = input,
+                onValueChange = { viewModel.type(field, it) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+                cursorBrush = SolidColor(scheme.primary),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { viewModel.commit(field, input) }),
+                modifier = Modifier
+                    .width(if (chips.isEmpty()) 200.dp else 64.dp)
+                    .padding(vertical = 8.dp)
+                    .onFocusChanged { if (!it.isFocused) viewModel.commit(field, input) }
+                    .semantics { contentDescription = "$label recipients" },
+            )
+        }
+    }
+}
