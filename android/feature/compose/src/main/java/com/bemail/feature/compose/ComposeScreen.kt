@@ -280,7 +280,7 @@ private fun QuoteBlock(author: String, time: String, text: String) {
     Column(Modifier.fillMaxWidth().background(AppTheme.extended.tonal, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
         Text("$author, $time", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
         Text(
-            text.removePrefix("Hi,").trim().replace("\n", " "),
+            text.removePrefix("Hi,").trim().replace(Regex("\\s+"), " "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
@@ -292,7 +292,7 @@ private fun QuoteBlock(author: String, time: String, text: String) {
 @Composable
 private fun FieldRow(label: String, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -311,7 +311,7 @@ private fun Fields(viewModel: ComposeViewModel, state: ComposeState, draft: Draf
         Column(Modifier.padding(vertical = 4.dp)) {
             Box(Modifier.clickable(onClickLabel = "Choose the sending account") { choosing = true }) {
                 FieldRow("From", trailing = { Icon(LineIcons.Down, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant) }) {
-                    Text(state.from?.email.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(state.from?.email.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 }
                 DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                     state.accounts.forEach { account ->

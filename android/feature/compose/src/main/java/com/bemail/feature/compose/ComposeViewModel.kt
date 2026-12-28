@@ -174,7 +174,10 @@ class ComposeViewModel(
         dirty = false
         saveJob?.cancel()
         appScope.launch { drafts.delete(draft.id) }
-        messenger.show("Draft discarded")
+        if (draft.isBlank) return
+        messenger.show(
+            UiMessage("Draft discarded", "Undo", millis = 6_000) { appScope.launch { drafts.save(draft) } },
+        )
     }
 
     /**
