@@ -80,7 +80,8 @@ def nodes():
 
 def matches(node, label, exact):
     values = (node.get("text") or "", node.get("content-desc") or "")
-    return any(v == label if exact else label in v for v in values)
+    # Buttons of the system are in capitals on some versions.
+    return any(v.lower() == label.lower() if exact else label in v for v in values)
 
 
 def find(label, exact=False):
