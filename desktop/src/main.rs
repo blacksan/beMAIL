@@ -48,7 +48,7 @@ const FONT_FILES: [&[u8]; 6] = [
 
 const USAGE: &str = "usage: bemail [mailto:address] [--demo] [--demo-empty] [--demo-offline] \
 [--demo-bulk N] [--layout mac|windows|linux] [--theme light|dark] [--data-dir DIR] \
-[--smoke OUT.json]";
+[--search TEXT] [--smoke OUT.json]";
 
 #[derive(Default)]
 struct Args {
@@ -59,6 +59,7 @@ struct Args {
     data_dir: Option<PathBuf>,
     smoke: Option<PathBuf>,
     mailto: Option<String>,
+    search: Option<String>,
 }
 
 fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args> {
@@ -102,6 +103,9 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args
                 });
             }
             Some("--data-dir") => parsed.data_dir = Some(value("--data-dir")?.into()),
+            Some("--search") => {
+                parsed.search = Some(value("--search")?.to_string_lossy().into_owned());
+            }
             Some("--smoke") => parsed.smoke = Some(value("--smoke")?.into()),
             Some(url) if url.to_ascii_lowercase().starts_with("mailto:") => {
                 parsed.mailto = Some(url.to_string());
@@ -373,6 +377,7 @@ fn main() -> Result<()> {
         data_dir,
         no_webview: display.no_webview,
         external: smoke.is_none(),
+        search: args.search,
     };
     let mailto = args.mailto;
 

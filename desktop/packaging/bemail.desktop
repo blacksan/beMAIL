@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=beMAIL
+GenericName=Email
+Comment=Read and write email
+Exec=bemail %u
+Icon=bemail
+Terminal=false
+Categories=Network;Email;
+MimeType=x-scheme-handler/mailto;
+StartupWMClass=bemail
+StartupNotify=true

@@ -215,6 +215,8 @@ pub struct Config {
     pub no_webview: Option<String>,
     /// Off in tests, so they never launch a browser or show a notification.
     pub external: bool,
+    /// Already typed in the search box at launch.
+    pub search: Option<String>,
 }
 
 pub struct Mail {
@@ -418,6 +420,10 @@ impl Mail {
             size_save: None,
             _subscriptions: subscriptions,
         };
+        if let Some(text) = config.search {
+            this.search
+                .update(cx, |search, cx| search.set_value(text, window, cx));
+        }
         this.refresh_accounts(cx);
         this.refresh_view(true, cx);
         this.open_first(window, cx);

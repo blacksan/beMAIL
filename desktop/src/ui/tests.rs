@@ -31,6 +31,7 @@ fn open(cx: &mut TestAppContext, options: Options, layout: Layout) -> App {
         data_dir: std::env::temp_dir().join(format!("bemail-ui-test-{}", std::process::id())),
         no_webview: Some("no web view in tests".into()),
         external: false,
+        search: None,
     };
     let task = cx.update(|cx| {
         gpui_kit::init(cx);
