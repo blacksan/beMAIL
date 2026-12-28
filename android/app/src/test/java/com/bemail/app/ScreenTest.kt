@@ -1,0 +1,215 @@
+package com.bemail.app
+
+import android.view.accessibility.AccessibilityManager
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
+import androidx.navigation3.runtime.NavKey
+import com.bemail.core.data.DemoMailRepository
+import com.bemail.core.data.InMemoryDraftRepository
+import com.bemail.core.data.InMemorySettingsRepository
+import com.bemail.core.designsystem.component.Messenger
+import com.bemail.core.designsystem.theme.AppTheme
+import com.bemail.core.model.AccountKind
+import com.bemail.core.model.ComposeMode
+import com.bemail.core.model.Draft
+import com.bemail.core.model.Quote
+import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Behaviour on the real screens, and the pictures CI publishes to the ci-screenshots branch. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-420dpi")
+class ScreenTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun container(): AppContainer {
+        // A Monday evening, which gives the times and weekdays of the design.
+        val clock = Clock.fixed(Instant.parse("2026-03-09T18:03:00Z"), ZoneOffset.UTC)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val drafts = InMemoryDraftRepository()
+        runBlocking {
+            drafts.save(
+                Draft(
+                    id = "reply-m1",
+                    accountId = "personal",
+                    to = listOf("achieng.otieno@example.com"),
+                    subject = "Re: Venue photos for Saturday",
+                    body = "Hi Achieng,\n\nThese are lovely. Garden for the tables, terrace for music. We are 46 people " +
+                        "as of today.\n\nI will send the final list on Wednesday morning.",
+                    quote = Quote("Achieng", "17:42", "Here are the shots from this morning. The garden side gets the best light after four."),
+                ),
+            )
+        }
+        return AppContainer(
+            DemoMailRepository(clock, scope, drafts), drafts, InMemorySettingsRepository(), clock, Messenger(), scope,
+        )
+    }
+
+    private fun show(vararg stack: NavKey, dark: Boolean = true, fontScale: Float = 1f) {
+        val container = container()
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                AppTheme(darkTheme = dark) { BeMailRoot(container, stack.toList()) }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun picture(name: String) {
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+    }
+
+    private fun scrollDown() {
+        compose.onNodeWithTag("mailList").performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.45f) }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun inboxDark() {
+        show(InboxKey)
+        compose.onNodeWithText("4 accounts · 2 unread").assertIsDisplayed()
+        picture("inbox_dark")
+    }
+
+    @Test
+    fun inboxLight() {
+        show(InboxKey, dark = false)
+        picture("inbox_light")
+    }
+
+    @Test
+    fun headerHidesOnScrollDownAndReturnsOnScrollUp() {
+        show(InboxKey)
+        scrollDown()
+        compose.onNodeWithText("All inboxes").assertIsNotDisplayed()
+        picture("inbox_scrolled")
+        compose.onNodeWithTag("mailList").performTouchInput { swipeDown(startY = height * 0.4f, endY = height * 0.55f) }
+        compose.waitForIdle()
+        compose.onNodeWithText("All inboxes").assertIsDisplayed()
+    }
+
+    @Test
+    fun headerStaysWhileTouchExplorationIsOn() {
+        val manager = compose.activity.getSystemService(AccessibilityManager::class.java)
+        shadowOf(manager).setTouchExplorationEnabled(true)
+        show(InboxKey)
+        scrollDown()
+        compose.onNodeWithText("All inboxes").assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingAMessageOpensIt() {
+        show(InboxKey)
+        compose.onNodeWithText("Budget review moved to Thursday").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Move to folder").assertIsDisplayed()
+        compose.onNodeWithText("Work · Inbox").assertIsDisplayed()
+    }
+
+    @Test
+    fun message() {
+        show(InboxKey, MessageKey("m1"))
+        picture("message_dark")
+    }
+
+    @Test
+    fun htmlMessage() {
+        show(InboxKey, MessageKey("m6"), dark = false)
+        picture("message_html_light")
+    }
+
+    @Test
+    fun reply() {
+        show(InboxKey, MessageKey("m1"), ComposeKey(ComposeMode.REPLY, "m1"))
+        compose.onNodeWithText("Draft saved").assertIsDisplayed()
+        picture("compose_dark")
+    }
+
+    @Test
+    fun accounts() {
+        show(InboxKey, AccountsKey)
+        picture("accounts_dark")
+    }
+
+    @Test
+    fun addProvider() {
+        show(InboxKey, AccountsKey, AddProviderKey)
+        picture("add_provider_dark")
+    }
+
+    @Test
+    fun addAccount() {
+        show(InboxKey, AddAccountKey(AccountKind.IMAP))
+        picture("add_account_dark")
+    }
+
+    @Test
+    fun signIn() {
+        show(InboxKey, SignInKey(AccountKind.GMAIL))
+        picture("signin_dark")
+    }
+
+    @Test
+    fun folders() {
+        show(InboxKey, FoldersKey)
+        picture("folders_dark")
+    }
+
+    @Test
+    fun more() {
+        show(InboxKey, MoreKey, dark = false)
+        picture("more_light")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-420dpi")
+    fun inboxNarrowWithLargeText() {
+        show(InboxKey, fontScale = 1.3f)
+        picture("inbox_360_font130")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-420dpi")
+    fun replyNarrowWithLargeText() {
+        show(InboxKey, ComposeKey(ComposeMode.REPLY, "m1"), fontScale = 1.3f)
+        picture("compose_360_font130")
+    }
+
+    @Test
+    @Config(qualifiers = "w1000dp-h700dp-240dpi")
+    fun wideWindow() {
+        show(InboxKey)
+        compose.onNodeWithText("Budget review moved to Thursday").performClick()
+        picture("inbox_tablet")
+    }
+}
