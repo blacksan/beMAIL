@@ -73,6 +73,8 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           (sleep 12; powershell -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(0,0,0,0,\$i.Size); \$i.Save('out/screenshot.png')" || true) &
+          out/bemail-desktop-spike.exe --smoke out/smoke-cold.json 2>&1 | tee out/log-cold.txt
+          # The second run shows start-up with the web engine already in the disk cache.
           out/bemail-desktop-spike.exe --smoke out/smoke.json 2>&1 | tee out/log.txt
 
       - name: Report
@@ -88,7 +90,7 @@ jobs:
           report, log = pathlib.Path('out/smoke.json'), pathlib.Path('out/log.txt')
           if report.exists():
               d = json.loads(report.read_text(encoding='utf-8'))
-              keep = {k: d.get(k) for k in ('passed', 'failures', 'display_backend', 'gpu', 'window', 'first_frame_ms', 'first_list_ms', 'memory', 'html', 'hostile', 'web_view_hidden_for_plain_text')}
+              keep = {k: d.get(k) for k in ('passed', 'failures', 'display_backend', 'gpu', 'window', 'first_frame_ms', 'first_list_ms', 'memory', 'webview_create_ms', 'html', 'hostile', 'web_view_hidden_for_plain_text')}
               keep['frame_interval'] = d.get('scroll', {}).get('frame_interval')
               keep['cpu_draw'] = d.get('scroll', {}).get('cpu_draw')
               keep['search_db'] = d.get('search', {}).get('database')
@@ -96,8 +98,12 @@ jobs:
               note('smoke result', json.dumps(keep, separators=(',', ':')))
           else:
               note('smoke result', 'no report was written')
+          cold = pathlib.Path('out/smoke-cold.json')
+          if cold.exists():
+              d = json.loads(cold.read_text(encoding='utf-8'))
+              note('first run', json.dumps({k: d.get(k) for k in ('passed', 'failures', 'first_frame_ms', 'webview_create_ms', 'html')}, separators=(',', ':')))
           if log.exists():
-              note('app output', log.read_text(errors='replace')[-3000:] or '(nothing printed)')
+              note('app output', log.read_text(errors='replace')[-1200:] or '(nothing printed)')
           PY
 
       - uses: actions/upload-artifact@v4

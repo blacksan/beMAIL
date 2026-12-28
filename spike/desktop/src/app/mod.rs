@@ -92,6 +92,8 @@ pub struct Mail {
     quick: Entity<InputState>,
     pub sent: Vec<Sent>,
     pub webview: Option<Entity<WebView>>,
+    /// How long creating the web view held up the UI thread.
+    pub webview_create: Option<std::time::Duration>,
     no_webview: Option<String>,
     web_events: async_channel::Sender<WebEvent>,
     /// Everything the web view reported, oldest first.
@@ -162,6 +164,7 @@ impl Mail {
             quick,
             sent: Vec::new(),
             webview: None,
+            webview_create: None,
             no_webview: config.no_webview,
             web_events,
             web_log: Vec::new(),
@@ -411,9 +414,11 @@ impl Mail {
             return Err(reason.clone());
         }
         if self.webview.is_none() {
+            let start = std::time::Instant::now();
             let view = webview::create(self.web_events.clone(), window, cx)
                 .map_err(|error| format!("web view unavailable: {error}"))?;
             self.webview = Some(view);
+            self.webview_create = Some(start.elapsed());
         }
         let view = self.webview.as_ref().expect("created above");
         view.update(cx, |view, _| {

@@ -129,6 +129,7 @@ pub(super) async fn check(
             error: outcome.err().map(|e| format!("{e:#}")),
         });
     }
+    report.webview_create_ms = driver.update(cx, |m, _, _| m.webview_create.map(ms))?;
     let (Some(app), Some(source)) = (hostile_app, hostile_source) else {
         bail!("the hostile sample is missing");
     };
@@ -137,6 +138,12 @@ pub(super) async fn check(
         let from = driver.update(cx, |m, _, _| m.web_log.len())?;
         let hits_before = setup.listener.hits().len();
         let title = "raw hostile mail";
+        // A CSP does not govern navigation, so the page refresh is left out here. Refusing
+        // it is the sanitiser's job: WebView2 contacts the server before the app can refuse.
+        let source: String = source
+            .lines()
+            .filter(|line| !line.contains("http-equiv=\"refresh\""))
+            .collect();
         let document = html::unsanitised_for_test(&source, title);
         driver.update(cx, |m, window, cx| {
             m.show_document(document, false, window, cx)

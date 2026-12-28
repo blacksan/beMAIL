@@ -32,7 +32,7 @@ This opens the window, loads every HTML sample, scrolls 6,000 rows, searches, wr
 ## HTML mail safety
 
 1. `ammonia` removes scripts, frames, forms, event handlers and remote images.
-2. A content security policy blocks all remote content, in case something slips through.
+2. A content security policy blocks all remote content, in case something slips through. It does not cover page redirects: on Windows a redirect reaches the server before the app can refuse it, so step 1 must always remove them.
 3. JavaScript is off in the web view, and it cannot navigate. Links open in the browser.
 
 The check tests layer 2 on its own as well, and confirms that its listener would have noticed a request.

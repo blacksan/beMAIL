@@ -77,6 +77,8 @@ struct Report {
     rows_in_db: i64,
     scroll: Scroll,
     search: Search,
+    /// Time creating the web view blocked the UI thread, once per run. Part of the first `load_ms`.
+    webview_create_ms: Option<f64>,
     html: Vec<web::SampleResult>,
     hostile: Option<web::Hostile>,
     web_view_hidden_for_plain_text: bool,
