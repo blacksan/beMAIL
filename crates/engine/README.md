@@ -51,6 +51,6 @@ interface is blocking anyway, and it keeps an async runtime out of the Android l
 
 ## Tests
 
-`cargo test`. Tests that need a server skip themselves unless Dovecot is installed
-(`apt install dovecot-imapd dovecot-pop3d`); CI sets `BEMAIL_REQUIRE_DOVECOT=1` so they cannot be skipped there.
+`cargo test`. Tests that need a server skip themselves unless Dovecot 2.3 is installed
+(`apt install dovecot-imapd dovecot-pop3d` on Ubuntu 24.04); CI sets `BEMAIL_REQUIRE_DOVECOT=1` so they cannot be skipped there.
 Timings at 100,000 messages: `cargo test --release --lib at_100k -- --nocapture`.

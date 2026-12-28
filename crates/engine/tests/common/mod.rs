@@ -98,12 +98,14 @@ pub fn dovecot() -> Option<Dovecot> {
 }
 
 pub fn dovecot_with(capability: Option<&str>) -> Option<Dovecot> {
-    let Some(binary) = dovecot_path() else {
+    // The configuration below is for 2.3; 2.4 changed the format.
+    let usable = dovecot_path().filter(|p| output(p, &["--version"]).starts_with("2.3"));
+    let Some(binary) = usable else {
         assert!(
             std::env::var_os("BEMAIL_REQUIRE_DOVECOT").is_none(),
-            "Dovecot is required but not installed"
+            "Dovecot 2.3 is required but not installed"
         );
-        eprintln!("SKIPPED: install dovecot-imapd and dovecot-pop3d to run this test");
+        eprintln!("SKIPPED: install Dovecot 2.3 (dovecot-imapd, dovecot-pop3d) to run this test");
         return None;
     };
     Some(Dovecot::start(binary, capability))
