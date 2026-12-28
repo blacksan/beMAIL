@@ -1,0 +1,244 @@
+//! The real window and state, headless, over the demo service.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use bemail_engine::{FolderRole, MailService as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, WindowOptions};
+
+use super::{Config, Layout, Mail, Overlay, View, bind_keys};
+use crate::demo::{DemoService, Options};
+use crate::settings::Settings;
+
+struct App {
+    window: AnyWindowHandle,
+    mail: Entity<Mail>,
+    service: Arc<DemoService>,
+}
+
+fn open(cx: &mut TestAppContext, options: Options, layout: Layout) -> App {
+    // Some engine calls run on threads of their own.
+    cx.executor().allow_parking();
+    let service = crate::service::demo(options);
+    let config = Config {
+        service: service.clone(),
+        demo: true,
+        layout,
+        settings: Settings::default(),
+        settings_path: None,
+        theme: None,
+        data_dir: std::env::temp_dir().join(format!("bemail-ui-test-{}", std::process::id())),
+        no_webview: Some("no web view in tests".into()),
+        external: false,
+    };
+    let task = cx.update(|cx| {
+        gpui_kit::init(cx);
+        bind_keys(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+            cx.new(|cx| Mail::new(config, window, cx))
+        })
+    });
+    cx.run_until_parked();
+    let (window, mail) = cx.foreground_executor().block_test(task).expect("window");
+    cx.run_until_parked();
+    App {
+        window,
+        mail,
+        service,
+    }
+}
+
+impl App {
+    fn update<R>(
+        &self,
+        cx: &mut TestAppContext,
+        f: impl FnOnce(&mut Mail, &mut gpui_kit::Window, &mut gpui_kit::Context<Mail>) -> R,
+    ) -> R {
+        let mail = self.mail.clone();
+        let result = cx
+            .update_window(self.window, |_, window, cx| {
+                mail.update(cx, |mail, cx| f(mail, window, cx))
+            })
+            .expect("window");
+        cx.run_until_parked();
+        result
+    }
+
+    fn wait(&self, cx: &mut TestAppContext, what: &str, done: impl Fn(&Mail) -> bool) {
+        let start = Instant::now();
+        loop {
+            cx.run_until_parked();
+            if self.mail.read_with(cx, |mail, _| done(mail)) {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "no {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn open_newest(&self, cx: &mut TestAppContext) -> i64 {
+        self.wait(cx, "first message", |m| m.message.is_some());
+        let id = self.update(cx, |m, window, cx| {
+            let id = m.ids[0];
+            m.open(id, window, cx);
+            id
+        });
+        self.wait(cx, "message", |m| {
+            m.message.as_ref().is_some_and(|x| x.row.id == id)
+        });
+        id
+    }
+}
+
+#[gpui_kit::test]
+fn starts_on_the_inbox_with_the_newest_message_unread(cx: &mut TestAppContext) {
+    for layout in [Layout::Mac, Layout::Windows, Layout::Linux] {
+        let app = open(cx, Options::default(), layout);
+        app.wait(cx, "first message", |m| m.message.is_some());
+        app.update(cx, |m, _, _| {
+            assert!(m.accounts.len() == 4 && !m.ids.is_empty());
+            let open = m.message.as_ref().expect("open");
+            assert_eq!(open.row.id, m.ids[0]);
+            assert!(open.row.unread);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn an_empty_app_offers_the_first_run_screen(cx: &mut TestAppContext) {
+    let options = Options {
+        empty: true,
+        ..Options::default()
+    };
+    let app = open(cx, options, Layout::Linux);
+    app.wait(cx, "accounts", |m| m.accounts_loaded);
+    app.update(cx, |m, _, _| {
+        assert!(m.accounts.is_empty() && m.ids.is_empty())
+    });
+}
+
+#[gpui_kit::test]
+fn search_narrows_the_list_as_it_is_typed(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "list", |m| !m.ids.is_empty());
+    let all = app.update(cx, |m, window, cx| {
+        let all = m.ids.len();
+        m.search
+            .update(cx, |input, cx| input.set_value("zzzqqq", window, cx));
+        m.refresh_view(true, cx);
+        all
+    });
+    app.wait(cx, "no matches", |m| !m.view_pending());
+    app.update(cx, |m, _, _| assert!(m.ids.is_empty() && all > 0));
+}
+
+#[gpui_kit::test]
+fn archiving_from_the_keyboard_can_be_undone(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    let id = app.open_newest(cx);
+    let archive = if cfg!(target_os = "macos") {
+        "cmd-e"
+    } else {
+        "ctrl-e"
+    };
+    cx.simulate_keystrokes(app.window, archive);
+    app.wait(cx, "archive", |m| !m.ids.contains(&id) && m.toast.is_some());
+    app.update(cx, |m, window, cx| m.undo(window, cx));
+    app.wait(cx, "undo", |m| m.ids.contains(&id));
+}
+
+#[gpui_kit::test]
+fn arrows_and_shift_select_several(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.open_newest(cx);
+    cx.simulate_keystrokes(app.window, "down");
+    app.update(cx, |m, _, _| assert_eq!(m.selection.lead, Some(m.ids[1])));
+    cx.simulate_keystrokes(app.window, "shift-down shift-down");
+    app.update(cx, |m, _, _| assert_eq!(m.selection.len(), 3));
+    app.update(cx, |m, window, cx| {
+        m.move_selected(FolderRole::Spam, window, cx)
+    });
+    app.wait(cx, "spam", |m| m.toast.is_some() && m.selection.len() <= 1);
+}
+
+#[gpui_kit::test]
+fn reply_opens_an_editor_holding_the_quick_reply_text(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.open_newest(cx);
+    let from = app.update(cx, |m, window, cx| {
+        m.quick
+            .update(cx, |quick, cx| quick.set_value("Sounds good", window, cx));
+        let from = m.message.as_ref().expect("open").row.from.email.clone();
+        m.reply(false, cx);
+        from
+    });
+    app.wait(cx, "editor", |m| !m.composers.is_empty());
+    let composer = app
+        .mail
+        .read_with(cx, |m, _| m.composers[0].upgrade().expect("editor"));
+    composer.read_with(cx, |c, cx| {
+        let draft = c.draft(cx);
+        assert!(
+            draft.text.starts_with("Sounds good\n\nOn "),
+            "{}",
+            draft.text
+        );
+        assert_eq!(draft.to[0].email, from);
+        assert!(draft.subject.starts_with("Re: "));
+        assert_eq!(draft.html, None);
+    });
+    app.mail
+        .read_with(cx, |m, cx| assert!(m.quick.read(cx).value().is_empty()));
+
+    // It saves itself, once, however often it changes.
+    cx.executor().advance_clock(Duration::from_secs(3));
+    let start = Instant::now();
+    while app.service.drafts().expect("drafts").len() < 2 {
+        cx.run_until_parked();
+        assert!(start.elapsed() < Duration::from_secs(10), "no autosave");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[gpui_kit::test]
+fn a_quick_reply_can_be_taken_back(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.open_newest(cx);
+    let drafts = app.service.drafts().expect("drafts").len();
+    app.update(cx, |m, window, cx| {
+        m.quick
+            .update(cx, |quick, cx| quick.set_value("Yes", window, cx));
+        m.send_quick(window, cx);
+    });
+    app.wait(cx, "undo toast", |m| m.toast.is_some());
+    app.update(cx, |m, window, cx| m.undo(window, cx));
+    cx.run_until_parked();
+    app.update(cx, |_, _, _| {});
+    app.mail.read_with(cx, |m, cx| {
+        assert_eq!(m.quick.read(cx).value().as_ref(), "Yes");
+    });
+    assert_eq!(app.service.drafts().expect("drafts").len(), drafts);
+}
+
+#[gpui_kit::test]
+fn a_menu_opens_and_escape_closes_it(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Windows);
+    app.open_newest(cx);
+    app.update(cx, |m, window, cx| {
+        m.open_move_menu(
+            gpui_kit::point(gpui_kit::px(100.), gpui_kit::px(100.)),
+            window,
+            cx,
+        );
+    });
+    app.update(cx, |m, _, _| {
+        assert!(matches!(m.overlay, Some(Overlay::Menu { .. })));
+        assert!(!m.web_wanted());
+    });
+    cx.simulate_keystrokes(app.window, "escape");
+    app.update(cx, |m, _, _| {
+        assert!(m.overlay.is_none());
+        assert_eq!(m.view, View::AllInboxes);
+    });
+}
