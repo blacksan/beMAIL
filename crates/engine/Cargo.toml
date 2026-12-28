@@ -1,0 +1,10 @@
+[package]
+name = "bemail-engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "beMAIL's mail engine: accounts, local store, IMAP, POP3 and SMTP"
+
+[dependencies]
+async-channel = "2"
+thiserror = "2"
