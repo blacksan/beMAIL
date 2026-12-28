@@ -45,9 +45,15 @@ import com.bemail.core.designsystem.theme.AppTheme
 
 /** Pill-shaped filter chip: 38 dp high with a 48 dp touch target. */
 @Composable
-fun PillChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: ImageVector? = null,
+) {
     val x = AppTheme.extended
-    Box(
+    Row(
         modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = 38.dp)
@@ -56,14 +62,19 @@ fun PillChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
             .border(1.dp, if (selected) Color.Transparent else MaterialTheme.colorScheme.outline, CircleShape)
             .selectable(selected = selected, onClick = onClick, role = Role.Tab)
             .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize),
             color = if (selected) x.onSelected else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        if (trailing != null) {
+            Icon(trailing, contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+        }
     }
 }
 

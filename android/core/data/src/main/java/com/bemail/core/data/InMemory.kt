@@ -22,4 +22,6 @@ class InMemorySettingsRepository(initial: Settings = Settings()) : SettingsRepos
     override val settings: Flow<Settings> = state
     override suspend fun setThemeMode(mode: ThemeMode) = state.update { it.copy(themeMode = mode) }
     override suspend fun setWallpaperColors(enabled: Boolean) = state.update { it.copy(wallpaperColors = enabled) }
+    override suspend fun setDemo(enabled: Boolean) = state.update { it.copy(demo = enabled) }
+    override suspend fun setCheckMinutes(minutes: Int) = state.update { it.copy(checkMinutes = minutes) }
 }

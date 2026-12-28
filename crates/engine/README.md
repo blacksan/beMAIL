@@ -20,6 +20,11 @@ To try a real account: `BEMAIL_PASSWORD=... cargo run --example cli -- you@examp
 - **Offline:** changes show at once, are queued on disk and replayed in order.
 - **Store:** SQLite (WAL) with full-text search; each raw message in its own file.
 
+## Apps in the background
+
+`EngineOptions::watch` / `Engine::set_watching(false)` close connections once nothing is left to do, and
+`Engine::check(limit)` checks every account, sends what is due and returns when done. Android uses these.
+
 ## Safety rules
 
 - TLS on every connection; STARTTLS is required where asked for, never optional.
@@ -42,7 +47,7 @@ To try a real account: `BEMAIL_PASSWORD=... cargo run --example cli -- you@examp
 - Only the inbox is watched with IDLE; other folders are checked on the account's interval.
 - Addresses must be ASCII (no SMTPUTF8). Pictures embedded in HTML are not resolved.
 - Mail cannot be moved between accounts.
-- Android uses Mozilla's root certificates, not the device's, until the bindings set up the platform verifier.
+- On Android the platform verifier must be initialised by the app (`crates/mobile` does it) before connecting; it trusts the authorities in the device's certificate settings, including any the user installed, and does not read the app's network security configuration.
 
 ## Threads
 

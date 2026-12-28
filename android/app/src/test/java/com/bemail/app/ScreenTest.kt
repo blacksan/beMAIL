@@ -1,5 +1,6 @@
 package com.bemail.app
 
+import android.app.Application
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,16 +19,23 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.navigation3.runtime.NavKey
+import com.bemail.core.data.AccountManager
+import com.bemail.core.data.AttachmentStaging
 import com.bemail.core.data.DemoMailRepository
 import com.bemail.core.data.InMemoryDraftRepository
 import com.bemail.core.data.InMemorySettingsRepository
+import com.bemail.core.data.MailRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.AccountKind
+import com.bemail.core.model.AccountSetup
+import com.bemail.core.model.AddStage
 import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.Draft
+import com.bemail.core.model.DraftAttachment
 import com.bemail.core.model.Quote
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -46,12 +54,13 @@ import org.robolectric.annotation.GraphicsMode
 /** Behaviour on the real screens, and the pictures CI publishes to the ci-screenshots branch. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-420dpi")
+// A plain Application: the real one opens the mail engine, which only exists as an Android library.
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-420dpi", application = Application::class)
 class ScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun container(): AppContainer {
+    private fun env(): AppEnv {
         // A Monday evening, which gives the times and weekdays of the design.
         val clock = Clock.fixed(Instant.parse("2026-03-09T18:03:00Z"), ZoneOffset.UTC)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -69,17 +78,31 @@ class ScreenTest {
                 ),
             )
         }
-        return AppContainer(
-            DemoMailRepository(clock, scope, drafts), drafts, InMemorySettingsRepository(), clock, Messenger(), scope,
+        return AppEnv(
+            DemoMailRepository(clock, scope, drafts), drafts, InMemorySettingsRepository(), clock, Messenger(), scope, NoFiles,
         )
     }
 
-    private fun show(vararg stack: NavKey, dark: Boolean = true, fontScale: Float = 1f) {
-        val container = container()
+    /** As the app is with real accounts, as far as the account screens can tell. */
+    private fun realEnv(): AppEnv {
+        val demo = env()
+        val repository = object : MailRepository by demo.mail {
+            override val isDemo = false
+        }
+        return AppEnv(repository, demo.drafts, demo.settings, demo.clock, demo.messenger, demo.scope, NoFiles, NoAccounts)
+    }
+
+    private fun show(
+        vararg stack: NavKey,
+        dark: Boolean = true,
+        fontScale: Float = 1f,
+        env: AppEnv = env(),
+        welcome: Boolean = false,
+    ) {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                AppTheme(darkTheme = dark) { BeMailRoot(container, stack.toList()) }
+                AppTheme(darkTheme = dark) { BeMailRoot(env, stack.toList(), welcome, secureForms = false) }
             }
         }
         compose.waitForIdle()
@@ -133,7 +156,7 @@ class ScreenTest {
         show(InboxKey)
         compose.onNodeWithText("Budget review moved to Thursday").performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Move to folder").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More actions").assertIsDisplayed()
         compose.onNodeWithText("Work · Inbox").assertIsDisplayed()
     }
 
@@ -170,9 +193,38 @@ class ScreenTest {
 
     @Test
     fun addAccount() {
-        show(InboxKey, AddAccountKey(AccountKind.IMAP))
+        show(InboxKey, AddAccountKey(AccountKind.IMAP), env = realEnv())
         compose.onNodeWithContentDescription("Email address").performTextInput("hello@example.org")
         picture("add_account_dark")
+    }
+
+    @Test
+    fun welcome() {
+        show(InboxKey, env = realEnv(), welcome = true)
+        compose.onNodeWithText("Add account").assertIsDisplayed()
+        compose.onNodeWithText("Look around with demo mail").assertIsDisplayed()
+        picture("welcome_dark")
+    }
+
+    @Test
+    fun gmailAppPassword() {
+        show(InboxKey, SignInKey(AccountKind.GMAIL), env = realEnv())
+        compose.onNodeWithText("Use an app password").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("imap.gmail.com").assertIsDisplayed()
+        picture("add_gmail_dark")
+    }
+
+    @Test
+    fun outlook() {
+        show(InboxKey, SignInKey(AccountKind.OUTLOOK), env = realEnv())
+        picture("outlook_dark")
+    }
+
+    @Test
+    fun privacy() {
+        show(InboxKey, MoreKey, PrivacyKey, dark = false)
+        picture("privacy_light")
     }
 
     @Test
@@ -214,4 +266,19 @@ class ScreenTest {
         compose.onNodeWithText("Budget review moved to Thursday").performClick()
         picture("inbox_tablet")
     }
+}
+
+private object NoFiles : AttachmentStaging {
+    override suspend fun stage(uri: String): DraftAttachment = DraftAttachment(uri, 0, uri)
+    override fun newFile(name: String) = File(name)
+    override suspend fun clean(keep: Set<String>) {}
+}
+
+private object NoAccounts : AccountManager {
+    override suspend fun discover(email: String): AccountSetup? = null
+    override suspend fun add(setup: AccountSetup, password: ByteArray, progress: (AddStage) -> Unit) = "1"
+    override suspend fun setup(id: String): AccountSetup? = null
+    override suspend fun update(id: String, setup: AccountSetup, password: ByteArray?) {}
+    override suspend fun remove(id: String) {}
+    override suspend fun storageBytes() = 0L
 }

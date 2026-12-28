@@ -1,9 +1,20 @@
 package com.bemail.feature.compose
 
+import com.bemail.core.data.AttachmentStaging
 import com.bemail.core.data.DemoMailRepository
 import com.bemail.core.data.InMemoryDraftRepository
+import com.bemail.core.data.MailRepository
+import com.bemail.core.data.SendTicket
 import com.bemail.core.designsystem.component.Messenger
+import com.bemail.core.model.Address
 import com.bemail.core.model.ComposeMode
+import com.bemail.core.model.Draft
+import com.bemail.core.model.DraftAttachment
+import com.bemail.core.model.FailureKind
+import com.bemail.core.model.MailFailure
+import com.bemail.core.model.MailMessage
+import com.bemail.core.model.MessageSummary
+import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -36,9 +47,31 @@ class ComposeViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(args: ComposeArgs) = ComposeViewModel(
-        args, DemoMailRepository(clock, this, drafts), drafts, Messenger(), clock, this,
-    )
+    private val staging = object : AttachmentStaging {
+        override suspend fun stage(uri: String): DraftAttachment =
+            if (uri == "bad") throw MailFailure(FailureKind.INPUT, "That file cannot be read")
+            else DraftAttachment(uri, 3, "/staged/$uri")
+
+        override fun newFile(name: String) = File("/staged", name)
+        override suspend fun clean(keep: Set<String>) {}
+    }
+
+    private fun TestScope.viewModel(
+        args: ComposeArgs,
+        repository: MailRepository = DemoMailRepository(clock, this, drafts),
+    ) = ComposeViewModel(args, repository, drafts, staging, Messenger(), clock, this)
+
+    /** Real mail as far as the screen is concerned, with an outbox that records or refuses. */
+    private class Outbox(demo: MailRepository, var refuse: String? = null) : MailRepository by demo {
+        val queued = mutableListOf<Draft>()
+        override val isDemo = false
+
+        override suspend fun queueSend(draft: Draft): SendTicket {
+            refuse?.let { throw MailFailure(FailureKind.STORAGE, it) }
+            queued += draft
+            return SendTicket(1, "e1")
+        }
+    }
 
     @Test
     fun replyIsPrefilledAndNotSavedUntilEdited() = runTest(dispatcher) {
@@ -64,14 +97,71 @@ class ComposeViewModelTest {
     @Test
     fun sendNeedsAValidRecipient() = runTest(dispatcher) {
         val vm = viewModel(ComposeArgs(ComposeMode.NEW))
-        assertFalse(vm.send {})
+        vm.send {}
         assertNotNull(vm.state.value.error)
         vm.type(Field.TO, "not-an-address")
-        assertFalse(vm.send {})
+        vm.send {}
+        assertFalse(vm.state.value.closed)
         vm.type(Field.TO, "a@example.com,")
         assertEquals(listOf("a@example.com"), vm.state.value.draft!!.to)
-        assertTrue(vm.send {})
+        vm.send {}
         advanceUntilIdle()
+        assertTrue(vm.state.value.closed)
         assertNull(drafts.get("new"))
+    }
+
+    @Test
+    fun aRefusedSendStaysOnScreenWithTheReason() = runTest(dispatcher) {
+        val outbox = Outbox(DemoMailRepository(clock, this, drafts), refuse = "No space left")
+        val vm = viewModel(ComposeArgs(ComposeMode.NEW), outbox)
+        vm.type(Field.TO, "a@example.com,")
+        vm.send {}
+        advanceUntilIdle()
+        assertFalse(vm.state.value.closed)
+        assertEquals("No space left", vm.state.value.error)
+        assertEquals(listOf("a@example.com"), vm.state.value.draft!!.to)
+    }
+
+    @Test
+    fun aMessageThatMayHaveBeenSentIsAskedAbout() = runTest(dispatcher) {
+        drafts.save(Draft(id = "e7", accountId = "personal", to = listOf("a@example.com"), maybeSent = true))
+        val outbox = Outbox(DemoMailRepository(clock, this, drafts))
+        val vm = viewModel(ComposeArgs(ComposeMode.NEW, draftId = "e7"), outbox)
+        vm.send {}
+        advanceUntilIdle()
+        assertTrue(vm.state.value.confirmResend)
+        assertTrue(outbox.queued.isEmpty())
+        vm.confirmResend(false) {}
+        assertTrue(outbox.queued.isEmpty())
+        vm.send {}
+        vm.confirmResend(true) {}
+        advanceUntilIdle()
+        assertEquals(1, outbox.queued.size)
+    }
+
+    @Test
+    fun aFileThatCannotBeReadIsReported() = runTest(dispatcher) {
+        val vm = viewModel(ComposeArgs(ComposeMode.NEW))
+        vm.attachFrom(listOf("a.pdf", "bad"))
+        advanceUntilIdle()
+        assertEquals(listOf("a.pdf"), vm.state.value.draft!!.attachments.map { it.name })
+        assertEquals("That file cannot be read", vm.state.value.error)
+    }
+
+    @Test
+    fun replyAllLeavesOutTheOwnAddress() {
+        val source = MailMessage(
+            summary = MessageSummary(
+                "1", "a", "", "c", Address("Sam", "sam@example.com"), "s", "", Instant.EPOCH, false, false, false,
+            ),
+            to = listOf(Address("Me", "me@example.com"), Address("Kim", "kim@example.com")),
+            cc = listOf(Address("Lee", "lee@example.com"), Address("Sam", "SAM@example.com")),
+            bodyText = "",
+        )
+        assertEquals(
+            listOf("sam@example.com", "kim@example.com") to listOf("lee@example.com"),
+            replyRecipients(source, "me@example.com", all = true),
+        )
+        assertEquals(listOf("sam@example.com") to emptyList<String>(), replyRecipients(source, "me@example.com", all = false))
     }
 }

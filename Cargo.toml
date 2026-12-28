@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "desktop"]
+members = ["crates/engine", "crates/mobile", "desktop"]
 # Plain `cargo build` here does not need the desktop app's system packages.
-default-members = ["crates/engine"]
+default-members = ["crates/engine", "crates/mobile"]
 exclude = ["spike/desktop"]
 
 [workspace.package]

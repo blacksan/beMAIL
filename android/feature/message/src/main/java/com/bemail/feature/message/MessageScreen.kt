@@ -1,5 +1,11 @@
 package com.bemail.feature.message
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,11 +23,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bemail.core.designsystem.component.AppCard
 import com.bemail.core.designsystem.component.CardRow
+import com.bemail.core.designsystem.component.EmptyState
 import com.bemail.core.designsystem.component.FloatingPill
 import com.bemail.core.designsystem.component.HidingTopBarScaffold
 import com.bemail.core.designsystem.component.PillButton
@@ -56,13 +66,22 @@ fun MessageScreen(
     viewModel: MessageViewModel,
     onBack: () -> Unit,
     onReply: (String) -> Unit,
+    onReplyAll: (String) -> Unit,
     onForward: (String) -> Unit,
     onOpenMessage: (String) -> Unit,
+    /** Demo mail draws stand-ins for its pictures. */
+    demo: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    var moving by rememberSaveable { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
+    var saving by rememberSaveable { mutableStateOf<String?>(null) }
     val message = state.message
+    val save = rememberLauncherForActivityResult(CreateAnyDocument()) { uri ->
+        val attachment = state.message?.attachments?.firstOrNull { it.id == saving }
+        saving = null
+        if (uri != null && attachment != null) viewModel.save(attachment, uri.toString())
+    }
 
     Box(Modifier.fillMaxSize()) {
         HidingTopBarScaffold(
@@ -73,19 +92,33 @@ fun MessageScreen(
                     title = message?.summary?.subject.orEmpty(),
                     subtitle = state.place,
                     navigation = { PillIconButton(LineIcons.Back, "Back", onBack) },
-                    action = { PillIconButton(BeIcons.Archive, "Archive", { viewModel.archive(); onBack() }) },
+                    action = { if (message != null) PillIconButton(BeIcons.Archive, "Archive", { viewModel.archive(); onBack() }) },
                 )
             },
         ) { padding ->
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
-                if (message == null) return@LazyColumn
+                if (message == null) {
+                    item(key = "status") { Unavailable(state, viewModel::load) }
+                    return@LazyColumn
+                }
                 item(key = "body") {
                     AppCard(Modifier.padding(horizontal = 16.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Header(state, viewModel::toggleStar)
                             val html = message.bodyHtml
                             if (html != null) {
-                                HtmlBody(html)
+                                if (state.html?.blockedRemote == true && !state.showPictures) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "Pictures from the internet are not loaded",
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        TextButton(onClick = viewModel::showPictures) { Text("Show") }
+                                    }
+                                }
+                                HtmlBody(html, rendered = state.html, allowRemote = state.showPictures)
                             } else {
                                 SelectionContainer {
                                     Text(message.bodyText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -95,7 +128,15 @@ fun MessageScreen(
                     }
                 }
                 if (message.attachments.isNotEmpty()) {
-                    item(key = "attachments") { Attachments(message.attachments, viewModel::download) }
+                    item(key = "attachments") {
+                        Attachments(
+                            message.attachments,
+                            busy = state.busy,
+                            demo = demo,
+                            onOpen = viewModel::open,
+                            onSave = { saving = it.id; save.launch(it.name to it.mimeType) },
+                        )
+                    }
                 }
                 if (state.earlier.isNotEmpty()) {
                     item(key = "earlier") {
@@ -119,30 +160,82 @@ fun MessageScreen(
             ) {
                 PillButton("Reply", { onReply(message.id) }, Modifier.weight(1f), BeIcons.Reply, height = 52.dp)
                 PillIconButton(BeIcons.Forward, "Forward", { onForward(message.id) })
-                PillIconButton(BeIcons.Folder, "Move to folder", { moving = true })
-                PillIconButton(BeIcons.Trash, "Delete", { viewModel.delete(); onBack() }, tint = MaterialTheme.colorScheme.error)
+                PillIconButton(BeIcons.Folder, "More actions", { more = true })
+                PillIconButton(
+                    BeIcons.Trash,
+                    "Delete",
+                    { if (viewModel.delete()) onBack() },
+                    tint = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
 
-    if (moving) {
-        ModalBottomSheet(onDismissRequest = { moving = false }) {
+    if (state.confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { viewModel.confirmDelete(false) },
+            title = { Text("Delete for good?") },
+            text = { Text("It is removed from this phone and from the server. This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { if (viewModel.confirmDelete(true)) onBack() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { viewModel.confirmDelete(false) }) { Text("Cancel") } },
+        )
+    }
+
+    if (more && message != null) {
+        ModalBottomSheet(onDismissRequest = { more = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                fun done(leave: Boolean, work: () -> Unit) {
+                    more = false
+                    work()
+                    if (leave) onBack()
+                }
+                val primary = MaterialTheme.colorScheme.primary
+                if (state.canReplyAll) {
+                    CardRow("Reply to all", "", onClick = { done(false) { onReplyAll(message.id) } }, leading = { TintedIcon(BeIcons.Reply, primary) })
+                }
+                CardRow("Mark as unread", "", onClick = { done(true) { viewModel.markUnread() } }, leading = { TintedIcon(BeIcons.Inbox, primary) })
+                CardRow(
+                    if (state.inSpam) "Not spam" else "Mark as spam",
+                    "",
+                    onClick = { done(true) { viewModel.spam(state.inSpam) } },
+                    leading = { TintedIcon(BeIcons.Spam, primary) },
+                )
                 SectionLabel("Move to")
                 state.folders.forEach { folder ->
                     CardRow(
                         title = folder.name,
                         subtitle = "",
-                        onClick = {
-                            moving = false
-                            viewModel.moveTo(folder)
-                            onBack()
-                        },
-                        leading = { TintedIcon(BeIcons.Folder, MaterialTheme.colorScheme.primary) },
+                        onClick = { done(true) { viewModel.moveTo(folder) } },
+                        leading = { TintedIcon(BeIcons.Folder, primary) },
                     )
                 }
             }
         }
+    }
+}
+
+/** Asks where to save, offering the attachment's own name and type. */
+private class CreateAnyDocument : ActivityResultContract<Pair<String, String>, Uri?>() {
+    override fun createIntent(context: Context, input: Pair<String, String>): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(input.second.ifBlank { "application/octet-stream" })
+            .putExtra(Intent.EXTRA_TITLE, input.first)
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        intent?.data?.takeIf { resultCode == Activity.RESULT_OK }
+}
+
+@Composable
+private fun Unavailable(state: MessageState, onRetry: () -> Unit) {
+    val failure = state.failure
+    when {
+        state.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        failure != null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            EmptyState(BeIcons.Cloud, "Could not open the message", failure)
+            PillButton("Try again", onRetry)
+        }
+        else -> EmptyState(BeIcons.Inbox, "Message gone", "It was moved or deleted.")
     }
 }
 
@@ -154,6 +247,10 @@ private fun Header(state: MessageState, onStar: () -> Unit) {
         Avatar(message.summary.from, size = 48.dp)
         Column(Modifier.weight(1f)) {
             Text(message.summary.from.name, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+            val email = message.summary.from.email
+            if (!email.equals(message.summary.from.name, ignoreCase = true)) {
+                SelectionContainer { Text(email, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+            }
             Text("${state.recipients} · ${state.time}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         val starred = message.summary.starred
@@ -169,41 +266,55 @@ private fun Header(state: MessageState, onStar: () -> Unit) {
 }
 
 @Composable
-private fun Attachments(attachments: List<Attachment>, onDownload: () -> Unit) {
+private fun Attachments(
+    attachments: List<Attachment>,
+    busy: String?,
+    demo: Boolean,
+    onOpen: (Attachment) -> Unit,
+    onSave: (Attachment) -> Unit,
+) {
     val total = fileSize(attachments.sumOf { it.sizeBytes })
     val noun = if (attachments.size == 1) "attachment" else "attachments"
     SectionLabel("${attachments.size} $noun · $total")
     AppCard(Modifier.padding(horizontal = 16.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val images = attachments.filter { it.isImage }
+            val images = if (demo) attachments.filter { it.isImage } else emptyList()
             images.chunked(3).forEachIndexed { rowIndex, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEachIndexed { i, image ->
                         DemoPicture(
                             rowIndex * 3 + i,
                             image.name,
-                            Modifier.weight(1f).aspectRatio(1.1f).clickable(onClickLabel = "Open", onClick = onDownload),
+                            Modifier.weight(1f).aspectRatio(1.1f).clickable(onClickLabel = "Open") { onOpen(image) },
                         )
                     }
                     repeat(3 - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
-            attachments.filterNot { it.isImage }.forEach { file ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            attachments.filterNot { it in images }.forEach { file ->
+                Row(
+                    Modifier.clickable(onClickLabel = "Open") { onOpen(file) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     TintedIcon(BeIcons.Options, MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f)) {
                         Text(file.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         Text(fileSize(file.sizeBytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    PillIconButton(
-                        BeIcons.Downloads,
-                        "Download ${file.name}",
-                        onDownload,
-                        container = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        tint = MaterialTheme.colorScheme.primary,
-                        size = 48.dp,
-                        iconSize = 20.dp,
-                    )
+                    if (busy == file.id) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                    } else {
+                        PillIconButton(
+                            BeIcons.Downloads,
+                            "Save ${file.name}",
+                            { onSave(file) },
+                            container = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            tint = MaterialTheme.colorScheme.primary,
+                            size = 48.dp,
+                            iconSize = 20.dp,
+                        )
+                    }
                 }
             }
         }

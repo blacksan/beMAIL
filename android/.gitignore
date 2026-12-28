@@ -4,3 +4,5 @@ local.properties
 *.jks
 .kotlin/
 .idea/
+# Built by tools/build_native.sh.
+core/engine/build-native/

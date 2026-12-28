@@ -28,3 +28,7 @@ fun fileSize(bytes: Long): String = when {
     bytes >= 1_000 -> "${bytes / 1_000} KB"
     else -> "$bytes B"
 }
+
+/** A date in full, for quoted mail: "9 Mar 2026 17:42". */
+fun fullTime(at: Instant, zone: ZoneId, locale: Locale = Locale.getDefault()): String =
+    DateTimeFormatter.ofPattern("d MMM yyyy HH:mm", locale).format(at.atZone(zone))

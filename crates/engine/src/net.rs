@@ -42,29 +42,29 @@ impl Network {
         let builder = ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
             .map_err(fail)?;
+        // The system's own trust store. On Android the app must have initialised the
+        // platform verifier (see `crates/mobile`) before the first connection.
         #[cfg(not(target_os = "android"))]
-        let builder = {
-            let verifier = if extra.is_empty() {
-                rustls_platform_verifier::Verifier::new(provider)
-            } else {
-                rustls_platform_verifier::Verifier::new_with_extra_roots(extra, provider)
-            }
-            .map_err(fail)?;
-            builder
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(verifier))
-        };
-        // The Android platform verifier needs a Java component set up by the app; until the
-        // bindings do that, use Mozilla's roots.
+        let verifier = if extra.is_empty() {
+            rustls_platform_verifier::Verifier::new(provider)
+        } else {
+            rustls_platform_verifier::Verifier::new_with_extra_roots(extra, provider)
+        }
+        .map_err(fail)?;
+        // Android takes private certificate authorities from the device's certificate settings
+        // instead.
         #[cfg(target_os = "android")]
-        let builder = {
-            let mut roots = rustls::RootCertStore::empty();
-            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            for cert in extra {
-                roots.add(cert).map_err(fail)?;
+        let verifier = {
+            if !extra.is_empty() {
+                return Err(Error::Unsupported(
+                    "Extra certificate authorities on Android",
+                ));
             }
-            builder.with_root_certificates(roots)
+            rustls_platform_verifier::Verifier::new(provider).map_err(fail)?
         };
+        let builder = builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(verifier));
         Ok(Self {
             tls: Arc::new(builder.with_no_client_auth()),
             resolve,

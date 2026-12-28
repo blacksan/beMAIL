@@ -2,10 +2,10 @@ name: Engine
 
 on:
   pull_request:
-    paths: ["crates/engine/**", "Cargo.*", ".github/workflows/engine.yml"]
+    paths: ["crates/engine/**", "crates/mobile/**", "Cargo.*", ".github/workflows/engine.yml"]
   push:
     branches: [main]
-    paths: ["crates/engine/**", "Cargo.*", ".github/workflows/engine.yml"]
+    paths: ["crates/engine/**", "crates/mobile/**", "Cargo.*", ".github/workflows/engine.yml"]
 
 permissions:
   contents: read
@@ -36,6 +36,8 @@ jobs:
           {
             cargo fmt --all --check &&
             cargo clippy -p bemail-engine --all-targets --features keychain -- -D warnings &&
+            cargo clippy -p bemail-mobile --all-targets -- -D warnings &&
+            cargo test -p bemail-mobile &&
             cargo test -p bemail-engine --no-fail-fast &&
             cargo test -p bemail-engine --release --lib at_100k -- --nocapture
           } 2>&1 | tee "$RUNNER_TEMP/log"
@@ -76,14 +78,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
-        run: rustup update stable --no-self-update && rustup target add aarch64-linux-android
+        run: rustup update stable --no-self-update && rustup target add aarch64-linux-android && rustup component add clippy
       - name: Check for Android
         run: |
           set -o pipefail
           bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$bin/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$bin/llvm-ar"
-          cargo check -p bemail-engine --features keychain --target aarch64-linux-android 2>&1 | tee "$RUNNER_TEMP/log"
+          {
+            cargo check -p bemail-engine --features keychain --target aarch64-linux-android &&
+            cargo clippy -p bemail-mobile --target aarch64-linux-android -- -D warnings
+          } 2>&1 | tee "$RUNNER_TEMP/log"
       - name: Explain the failure
         if: failure()
         run: python3 crates/engine/ci_annotate.py "$RUNNER_TEMP/log"

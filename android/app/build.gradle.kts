@@ -14,9 +14,11 @@ android {
         applicationId = "com.bemail.app"
         minSdk = 26
         targetSdk = 36
+        // The processors the mail engine is built for.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        // A release tag such as android-v0.1.0-demo sets VERSION_NAME.
-        versionName = System.getenv("VERSION_NAME")?.ifEmpty { null } ?: "0.1.${System.getenv("VERSION_CODE") ?: "0"}-demo"
+        // A release tag such as android-v1.0.0 sets VERSION_NAME.
+        versionName = System.getenv("VERSION_NAME")?.ifEmpty { null } ?: "1.0.0-dev.${System.getenv("VERSION_CODE") ?: "0"}"
     }
 
     signingConfigs {
@@ -37,6 +39,13 @@ android {
             signingConfig = if (keystoreFile.exists()) signingConfigs.getByName("release")
             else signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The release build, for the emulator test against mail servers on the CI runner: it can also be told
+        // to run the background check. Never published.
+        create("e2e") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -69,6 +78,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:data"))
     implementation(project(":core:datastore"))
+    implementation(project(":core:engine"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:ui"))
     implementation(project(":feature:inbox"))
@@ -92,6 +102,8 @@ dependencies {
     implementation(libs.navigationevent.compose)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
+    implementation(libs.lifecycle.process)
+    implementation(libs.work.runtime)
 
     debugImplementation(libs.compose.ui.test.manifest)
 
