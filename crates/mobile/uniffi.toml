@@ -1,3 +1,4 @@
 [bindings.kotlin]
 package_name = "com.bemail.core.engine.ffi"
-android = true
+# Plain JNA cleaner and no reachabilityFence: the defaults need newer Android than 8.
+java_8_compatible = true

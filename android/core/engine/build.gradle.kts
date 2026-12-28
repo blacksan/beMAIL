@@ -39,8 +39,6 @@ dependencies {
     api(libs.coroutines.android)
     implementation(variantOf(libs.jna) { artifactType("aar") })
     implementation(libs.rustls.platform.verifier)
-    // The generated bindings mark what needs a newer Android.
-    implementation(libs.core.ktx)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

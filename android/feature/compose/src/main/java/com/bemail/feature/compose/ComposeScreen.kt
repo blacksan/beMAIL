@@ -367,8 +367,9 @@ private fun Recipients(
     val scheme = MaterialTheme.colorScheme
     FieldRow(label, trailing) {
         FlowRow(
+            Modifier.padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             chips.forEach { email ->
@@ -400,7 +401,8 @@ private fun Recipients(
                 modifier = Modifier
                     .weight(1f)
                     .widthIn(min = 72.dp)
-                    .padding(vertical = 8.dp)
+                    // Beside or under chips the line is kept as low as they are.
+                    .padding(vertical = if (chips.isEmpty()) 8.dp else 2.dp)
                     .onFocusChanged { if (!it.isFocused) viewModel.commit(field, input) }
                     .semantics { contentDescription = "$label recipients" },
             )
