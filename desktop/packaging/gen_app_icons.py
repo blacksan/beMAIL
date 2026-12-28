@@ -1,0 +1,28 @@
+"""App icons from the mark in design/mock_gen.py. Needs rsvg-convert and Pillow."""
+import ast
+import io
+import pathlib
+import subprocess
+
+from PIL import Image
+
+HERE = pathlib.Path(__file__).resolve().parent
+source = (HERE.parents[1] / "design" / "mock_gen.py").read_text()
+mark = next(
+    ast.literal_eval(node.value)
+    for node in ast.parse(source).body
+    if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "MARK"
+)
+svg = mark.replace("{s}", "1024").replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
+(HERE / "bemail.svg").write_text(svg + "\n")
+
+
+def render(size):
+    png = subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), str(HERE / "bemail.svg")],
+                         check=True, capture_output=True).stdout
+    return Image.open(io.BytesIO(png)).convert("RGBA")
+
+
+render(256).save(HERE / "bemail.png")
+render(256).save(HERE / "bemail.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+render(1024).save(HERE / "bemail.icns")

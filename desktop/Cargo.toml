@@ -1,0 +1,38 @@
+[package]
+name = "bemail"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "beMAIL for Windows, macOS and Linux"
+
+[dependencies]
+bemail-engine = { path = "../crates/engine", features = ["keychain"] }
+gpui-kit = "=1.2.0"
+gpui-webview = "=1.2.0"
+gpui-base = "=1.2.0"
+gpui-component = "=1.2.0"
+wry = "0.57.4"
+ammonia = "4"
+cssparser = "0.38"
+html5ever = "0.40"
+jiff = "0.2"
+notify-rust = "4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+async-channel = "2"
+memory-stats = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"
+gtk = "0.18"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+# For the end-to-end test, which uses the engine's test servers.
+base64 = "0.23"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+gpui-kit = { version = "=1.2.0", features = ["test-support"] }

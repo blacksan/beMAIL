@@ -1,0 +1,177 @@
+name: Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - desktop/**
+      - crates/engine/**
+      - Cargo.*
+      - .github/workflows/desktop.yml
+  pull_request:
+    paths:
+      - desktop/**
+      - crates/engine/**
+      - Cargo.*
+      - .github/workflows/desktop.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linux }
+          - { os: macos-latest, name: macos }
+          - { os: windows-latest, name: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-xcb-dev libfontconfig-dev mesa-vulkan-drivers xvfb openbox imagemagick dbus-x11 \
+            dovecot-imapd dovecot-pop3d
+
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt -p bemail --check
+
+      - name: Lint
+        run: |
+          mkdir -p out
+          cargo clippy -p bemail --release --all-targets --locked -- -D warnings 2>&1 | tee out/build-log.txt
+
+      # On Linux one test runs the app against a real Dovecot, which must not be skipped.
+      - name: Test
+        run: |
+          [ "$RUNNER_OS" = Linux ] && export BEMAIL_REQUIRE_DOVECOT=1
+          cargo test -p bemail --release --locked 2>&1 | tee out/build-log.txt
+
+      - name: Build
+        run: cargo build -p bemail --release --locked 2>&1 | tee out/build-log.txt
+
+      - name: Package
+        run: |
+          binary=target/release/bemail
+          [ "$RUNNER_OS" = Windows ] && binary=$binary.exe
+          desktop/packaging/package.sh "$binary" packages
+
+      - name: Smoke test and screenshots (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1440x900x24 & sleep 2
+          export DISPLAY=:99
+          openbox & sleep 1
+          dbus-run-session -- target/release/bemail --smoke out/smoke.json 2>&1 | tee out/log.txt
+          dbus-run-session -- desktop/packaging/screenshots.sh target/release/bemail shots
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: target/release/bemail --smoke out/smoke.json 2>&1 | tee out/log.txt
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        run: target/release/bemail.exe --smoke out/smoke.json 2>&1 | tee out/log.txt
+
+      - name: Screenshots (macOS and Windows)
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
+        run: |
+          binary=target/release/bemail
+          [ "$RUNNER_OS" = Windows ] && binary=$binary.exe
+          [ -x "$binary" ] && desktop/packaging/screenshots.sh "$binary" shots
+
+      # Logs and artifacts are not always reachable, so what matters is also an annotation.
+      - name: Report
+        if: always()
+        run: |
+          "$(command -v python3 || command -v python)" - <<'PY' || true
+          import json, pathlib
+          def note(kind, title, text):
+              text = text[:3500].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              print(f"::{kind} title={title}::{text}")
+          build = pathlib.Path('out/build-log.txt')
+          if build.exists():
+              lines = build.read_text(encoding='utf-8', errors='replace').splitlines()
+              bad = [i for i, l in enumerate(lines) if l.startswith('error') or 'panicked' in l or 'FAILED' in l]
+              if bad:
+                  note('error', 'build or test', '\n'.join(lines[bad[0]:bad[0] + 60]))
+          report, log = pathlib.Path('out/smoke.json'), pathlib.Path('out/log.txt')
+          if report.exists():
+              d = json.loads(report.read_text(encoding='utf-8'))
+              if not d.get('passed'):
+                  note('error', 'smoke failures', '\n'.join(d.get('failures', [])))
+              note('notice', 'smoke result', json.dumps(d, separators=(',', ':')))
+          elif log.exists():
+              note('error', 'smoke result', 'no report was written\n' + log.read_text(errors='replace')[-1500:])
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: bemail-${{ matrix.name }}
+          path: packages/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-shots-${{ matrix.name }}
+          path: |
+            shots/
+            out/smoke.json
+          if-no-files-found: ignore
+
+  # Puts the pictures on a branch of their own, where they can be looked at.
+  screenshots:
+    needs: build
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-shots-*
+          path: found
+      - name: Push the images
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir images
+          for dir in found/desktop-shots-*; do
+            name=${dir#found/desktop-shots-}
+            for file in "$dir"/shots/*.png "$dir"/*.png; do
+              [ -f "$file" ] && cp "$file" "images/$name-$(basename "$file")"
+            done
+          done
+          ls -l images
+          [ -n "$(ls images)" ] || exit 0
+          cd images
+          git init -q -b ci-desktop-screenshots
+          git add -- *.png
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -qm "Screenshots of ${{ github.event.pull_request.head.sha }}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" ci-desktop-screenshots
