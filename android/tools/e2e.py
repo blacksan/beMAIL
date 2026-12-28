@@ -115,6 +115,7 @@ def tap(label, exact=False, index=0, pause=2):
 
 
 def swipe_up():
+    hide_keyboard()
     shell("input swipe 540 1500 540 900 300")
     time.sleep(1)
 
@@ -323,6 +324,7 @@ def run(servers):
     shot("wrong_password")
 
     step("untrusted certificate")
+    hide_keyboard()
     for _ in range(4):
         shell("input swipe 540 700 540 1600 200")
     time.sleep(1)
