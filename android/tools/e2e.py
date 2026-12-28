@@ -44,7 +44,10 @@ def step(name):
 
 
 def shot(name):
-    (out / f"e2e_{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    picture = adb("exec-out", "screencap", "-p", binary=True)
+    # Empty while a password can be on screen: such screens refuse pictures.
+    if picture:
+        (out / f"e2e_{name}.png").write_bytes(picture)
 
 
 def nodes():
@@ -112,11 +115,24 @@ def hide_keyboard():
         time.sleep(1)
 
 
-def fill(label, value, index=0, exact=True):
+def fields(label):
+    """The text fields of this name; the label written above a field is not one."""
+    return [n for n in nodes() if n.get("content-desc") == label]
+
+
+def scroll_to_field(label):
+    for _ in range(8):
+        found = fields(label)
+        if found:
+            return found
+        swipe_up()
+    raise AssertionError(f"there is no field '{label}'")
+
+
+def fill(label, value, index=0):
     """Replaces what a field holds. The value must be free of characters the device's shell would read."""
     hide_keyboard()
-    node = scroll_to(label, exact)[index]
-    tap_node(node, 1)
+    tap_node(scroll_to_field(label)[index], 1)
     shell("input keyevent KEYCODE_MOVE_END " + " ".join(["KEYCODE_DEL"] * 40))
     shell(f"input text '{value}'")
     time.sleep(1)
@@ -152,8 +168,8 @@ def account_form(address, password, incoming_port, outgoing_port=servers_module.
     fill(incoming, HOST)
     fill("Port", str(incoming_port), index=0)
     fill("Outgoing (SMTP)", HOST)
-    scroll_to("Outgoing (SMTP)")
-    ports = find("Port", exact=True)
+    scroll_to_field("Outgoing (SMTP)")
+    ports = fields("Port")
     fill("Port", str(outgoing_port), index=len(ports) - 1)
     tap("Test and connect", pause=3)
 
@@ -290,7 +306,7 @@ def run(servers):
     for _ in range(4):
         shell("input swipe 540 700 540 1600 200")
     time.sleep(1)
-    scroll_to("Incoming (IMAP)", exact=True)
+    scroll_to_field("Incoming (IMAP)")
     fill("Port", str(servers_module.UNTRUSTED), index=0)
     tap("Test and connect", pause=3)
     expect("secure connection")

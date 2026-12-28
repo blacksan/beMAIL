@@ -61,6 +61,8 @@ def run():
     adb("shell", "input", "swipe", "540", "900", "540", "1700", "400")
     time.sleep(2)
     expect("All inboxes")
+    adb("shell", "input", "swipe", "540", "1500", "540", "1100", "600")
+    time.sleep(2)
     tap("Receipt for trip 4471")
     time.sleep(3)
     shot("html_message")
