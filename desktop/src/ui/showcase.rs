@@ -90,7 +90,11 @@ impl Mail {
         cx.spawn_in(window, async move |this, cx| {
             for _ in 0..500 {
                 let ready = this.read_with(cx, |this, _| {
-                    this.can_switch_colours() && !matches!(this.content, Content::Loading)
+                    let waiting = match this.content {
+                        Content::Web { .. } => !this.web_shown(),
+                        _ => matches!(this.content, Content::Loading),
+                    };
+                    this.can_switch_colours() && !waiting
                 });
                 if ready.unwrap_or(true) {
                     break;
@@ -99,6 +103,10 @@ impl Mail {
                     .timer(Duration::from_millis(20))
                     .await;
             }
+            // Laid out as well, or the menu does not know what it has to keep off.
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
             this.update_in(cx, |this, window, cx| match part {
                 Part::OriginalColours => this.toggle_original_colours(window, cx),
                 _ => {
