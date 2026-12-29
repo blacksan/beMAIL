@@ -618,6 +618,12 @@ impl MailCore {
         Ok(done)
     }
 
+    /// The check a user watches: returns once the message lists are up to date, without
+    /// waiting for bodies or the outbox; `false` if `timeout_ms` passed first.
+    pub fn refresh(&self, timeout_ms: u64) -> Result<bool> {
+        Ok(self.engine().refresh(Duration::from_millis(timeout_ms))?)
+    }
+
     /// The unread arrivals since the last call.
     pub fn take_arrivals(&self) -> Vec<Arrival> {
         std::mem::take(&mut lock(&self.pumped).arrivals)

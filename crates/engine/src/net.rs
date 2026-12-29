@@ -13,6 +13,8 @@ use crate::api::{Error, Result, Security, Server};
 
 const TICK: Duration = Duration::from_millis(250);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// The longest silence while the user waits for a refresh: then the connection is dead.
+const HURRIED_TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_LINE: usize = 4 * 1024 * 1024;
 
 /// The device itself cut the connection: Android does so when it changes network, sleeps or
@@ -188,6 +190,7 @@ impl Network {
             start: 0,
             cancel,
             timeout: self.read_timeout,
+            hurry: Arc::default(),
             host,
             tls: self.tls.clone(),
         };
@@ -225,6 +228,8 @@ pub(crate) struct Conn {
     start: usize,
     cancel: Arc<AtomicBool>,
     timeout: Duration,
+    /// See [`Conn::hurry_with`].
+    hurry: Arc<AtomicBool>,
     pub host: String,
     tls: Arc<ClientConfig>,
 }
@@ -242,6 +247,11 @@ impl Conn {
             host: self.host.clone(),
             reason: reason.to_string(),
         }
+    }
+
+    /// While `hurry` is set, silence is put up with for less long.
+    pub fn hurry_with(&mut self, hurry: Arc<AtomicBool>) {
+        self.hurry = hurry;
     }
 
     pub fn is_tls(&self) -> bool {
@@ -313,7 +323,12 @@ impl Conn {
     fn fill_or_time_out(&mut self) -> Result<()> {
         let began = Instant::now();
         while !self.fill()? {
-            if began.elapsed() > self.timeout {
+            let limit = if self.hurry.load(Ordering::Relaxed) {
+                self.timeout.min(HURRIED_TIMEOUT)
+            } else {
+                self.timeout
+            };
+            if began.elapsed() > limit {
                 return Err(self.error("the server stopped answering"));
             }
         }

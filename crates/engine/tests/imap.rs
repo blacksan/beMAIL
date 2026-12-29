@@ -635,3 +635,84 @@ fn a_check_ends_when_the_server_is_down_and_sends_what_is_queued() {
         SyncState::UpToDate { .. }
     ));
 }
+
+/// An account that reaches Dovecot through a [`Relay`].
+fn relayed(dovecot: &Dovecot, relay: &Relay, options: EngineOptions) -> (Engine, TempDir, Smtp) {
+    let data = TempDir::new("data");
+    let smtp = Smtp::start();
+    let engine = open(&data.0, &Arc::new(MemorySecrets::default()), options);
+    let mut settings = dovecot.settings(smtp.port);
+    settings.incoming.port = relay.port;
+    engine.add_account(settings, secret()).unwrap();
+    (engine, data, smtp)
+}
+
+#[test]
+fn a_refresh_ends_before_the_bodies_are_down() {
+    let Some(dovecot) = dovecot() else { return };
+    const COUNT: usize = 60;
+    let large = "A line of a large message.\n".repeat(10_000);
+    for i in 0..COUNT {
+        dovecot.deliver("INBOX", &mail(&format!("Large {i}"), &large));
+    }
+    // About 16 MB of bodies at 1 MB a second.
+    let relay = Relay::start(dovecot.imaps, Some(1_000_000));
+    let (engine, _data, _smtp) = relayed(&dovecot, &relay, options());
+    wait("the headers", || inbox(&engine).len() == COUNT);
+
+    dovecot.deliver("INBOX", &mail("Fresh", "new"));
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(engine.refresh(Duration::from_secs(12)).unwrap());
+    assert!(by_subject(&engine, FolderRole::Inbox, "Fresh").is_some());
+    assert!(inbox(&engine).iter().any(|r| r.preview.is_empty()));
+
+    // The background check still waits for them.
+    assert!(engine.check(Duration::from_secs(60)).unwrap());
+    assert!(inbox(&engine).iter().all(|r| !r.preview.is_empty()));
+}
+
+#[test]
+fn a_refresh_does_not_wait_for_a_dead_connection() {
+    let Some(dovecot) = dovecot() else { return };
+    dovecot.deliver("INBOX", &mail("Old", "before"));
+    let relay = Relay::start(dovecot.imaps, None);
+    let (engine, _data, _smtp) = relayed(
+        &dovecot,
+        &relay,
+        EngineOptions {
+            network_timeout: Duration::from_secs(60),
+            check_interval: Some(Duration::from_secs(3600)),
+            ..options()
+        },
+    );
+    up_to_date(&engine);
+    // Into IDLE.
+    std::thread::sleep(Duration::from_secs(1));
+
+    relay.lose();
+    dovecot.deliver("INBOX", &mail("Fresh", "after"));
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(engine.refresh(Duration::from_secs(15)).unwrap());
+    assert!(by_subject(&engine, FolderRole::Inbox, "Fresh").is_some());
+    up_to_date(&engine);
+}
+
+#[test]
+fn a_refresh_ends_at_once_when_the_server_is_down() {
+    let Some(mut dovecot) = dovecot() else { return };
+    let s = setup(&dovecot, options());
+    let state = |e: &Engine| e.accounts().unwrap()[0].state.clone();
+
+    dovecot.down();
+    assert!(s.engine.refresh(Duration::from_secs(10)).unwrap());
+    wait("the account to be offline", || {
+        matches!(state(&s.engine), SyncState::Offline { .. })
+    });
+    assert!(s.engine.refresh(Duration::from_secs(10)).unwrap());
+    assert!(matches!(state(&s.engine), SyncState::Offline { .. }));
+
+    // And is not still called offline when the refresh that reached it returns.
+    dovecot.up();
+    assert!(s.engine.refresh(Duration::from_secs(10)).unwrap());
+    assert!(!matches!(state(&s.engine), SyncState::Offline { .. }));
+}

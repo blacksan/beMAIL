@@ -65,10 +65,20 @@ pub(crate) struct Signal {
     full: AtomicBool,
     mutex: Mutex<()>,
     condvar: Condvar,
-    /// Checks asked for, and the last of them that has been carried out.
+    /// Checks asked for, and how far they have got.
     asked: AtomicU64,
-    served: Mutex<u64>,
+    served: Mutex<Served>,
     done: Condvar,
+    /// Set while the user watches a refresh: a silent connection is given up sooner.
+    hurry: Arc<AtomicBool>,
+}
+
+/// The last request whose message lists are up to date, and the last one carried out in
+/// full, bodies included.
+#[derive(Default)]
+struct Served {
+    listed: u64,
+    all: u64,
 }
 
 impl Signal {
@@ -80,20 +90,39 @@ impl Signal {
         number
     }
 
+    /// The message lists are as they were after request `number`, or could not be read.
+    fn serve_lists(&self, number: u64) {
+        let mut served = lock(&self.served);
+        served.listed = served.listed.max(number);
+        if number >= self.asked.load(Ordering::SeqCst) {
+            self.hurry.store(false, Ordering::SeqCst);
+        }
+        self.done.notify_all();
+    }
+
     /// A full check that began after request `number` has ended, well or not.
     fn serve(&self, number: u64) {
+        self.serve_lists(number);
         let mut served = lock(&self.served);
-        *served = (*served).max(number);
+        served.all = served.all.max(number);
         self.done.notify_all();
     }
 
     fn wait_served(&self, number: u64, limit: Duration) -> bool {
+        self.wait_for(number, limit, |s| s.all)
+    }
+
+    fn wait_listed(&self, number: u64, limit: Duration) -> bool {
+        self.wait_for(number, limit, |s| s.listed)
+    }
+
+    fn wait_for(&self, number: u64, limit: Duration, reached: fn(&Served) -> u64) -> bool {
         let guard = lock(&self.served);
         let (guard, _) = self
             .done
-            .wait_timeout_while(guard, limit, |served| *served < number)
+            .wait_timeout_while(guard, limit, |s| reached(s) < number)
             .unwrap_or_else(|e| e.into_inner());
-        *guard >= number
+        reached(&guard) >= number
     }
 
     fn notify(&self) {
@@ -263,6 +292,7 @@ impl Inner {
         connected: &mut bool,
     ) -> Result<()> {
         let mut client = self.imap_connect(id, s, cancel.clone())?;
+        client.hurry_with(signal.hurry.clone());
         let interval = self.interval(s);
         let mut next_full = Instant::now();
         let mut bodies: Vec<FolderId> = Vec::new();
@@ -293,6 +323,10 @@ impl Inner {
                 }
                 bodies = folders.iter().map(|f| f.id).collect();
                 next_full = Instant::now() + interval;
+                // Asked for again while this ran: do that before any bodies.
+                if signal.full.load(Ordering::SeqCst) {
+                    signal.wake.store(true, Ordering::SeqCst);
+                }
             } else {
                 let inbox = self.store.role_folder(id, FolderRole::Inbox)?;
                 let mut changed: Vec<FolderId> = inbox.into_iter().collect();
@@ -304,6 +338,14 @@ impl Inner {
                     }
                 }
             }
+            // The lists are current: a refresh need not wait for the bodies.
+            if matches!(
+                lock(&self.states).get(&id),
+                Some(SyncState::Offline { .. } | SyncState::Failed(_))
+            ) {
+                self.set_state(id, SyncState::UpToDate { at: now() });
+            }
+            signal.serve_lists(asked);
             while let Some(&folder) = bodies.first() {
                 let Ok(state) = self.store.folder_state(folder) else {
                     bodies.remove(0);
@@ -449,11 +491,17 @@ impl Inner {
                     self.set_state(id, SyncState::Failed(e));
                     signal.serve(signal.asked.load(Ordering::SeqCst));
                     // Trying again by itself could lock the account: wait to be asked.
-                    while !signal.full.load(Ordering::SeqCst) && !cancel.load(Ordering::SeqCst) {
+                    loop {
                         signal.wake.store(false, Ordering::SeqCst);
+                        if signal.full.load(Ordering::SeqCst) || cancel.load(Ordering::SeqCst) {
+                            break;
+                        }
                         signal.wait(Duration::from_secs(3600));
                     }
                 }
+                // The user is waiting and the connection turned out to be dead, as after a
+                // change of network: connect afresh, once, before calling it offline.
+                Err(Error::Connect { .. }) if signal.hurry.swap(false, Ordering::SeqCst) => {}
                 // A working session the device cut off, as when it changes network: connect
                 // again without calling the account offline. Not for one that ends at once,
                 // which would go round in circles.
@@ -468,7 +516,8 @@ impl Inner {
                 Err(_) => {
                     let since = *offline_since.get_or_insert_with(now);
                     self.set_state(id, SyncState::Offline { since });
-                    signal.serve(signal.asked.load(Ordering::SeqCst));
+                    let answered = signal.asked.load(Ordering::SeqCst);
+                    signal.serve(answered);
                     let delay = if self.watching.load(Ordering::SeqCst) {
                         Duration::from_secs((5u64 << failures.min(6)).min(300))
                     } else {
@@ -476,7 +525,10 @@ impl Inner {
                     };
                     failures += 1;
                     signal.wake.store(false, Ordering::SeqCst);
-                    signal.wait(delay);
+                    // Not if asked again in the meantime.
+                    if signal.asked.load(Ordering::SeqCst) == answered {
+                        signal.wait(delay);
+                    }
                 }
             }
         }
@@ -636,6 +688,28 @@ impl Engine {
                 return Ok(false);
             }
             thread::sleep(Duration::from_millis(100));
+        }
+        Ok(finished)
+    }
+
+    /// The check a user watches: asks every account to check, and waits, up to `limit`,
+    /// only until its message lists are up to date (or it has failed). Message bodies and
+    /// the outbox carry on afterwards. `false` if time ran out.
+    pub fn refresh(&self, limit: Duration) -> Result<bool> {
+        let until = Instant::now() + limit;
+        let asked: Vec<(Arc<Signal>, u64)> = lock(&self.inner.workers)
+            .values()
+            .map(|w| {
+                w.signal.hurry.store(true, Ordering::SeqCst);
+                (w.signal.clone(), w.signal.ask())
+            })
+            .collect();
+        self.inner.store.hurry_retries()?;
+        self.inner.sender.notify();
+        let mut finished = true;
+        for (signal, number) in asked {
+            let left = until.saturating_duration_since(Instant::now());
+            finished &= signal.wait_listed(number, left);
         }
         Ok(finished)
     }
