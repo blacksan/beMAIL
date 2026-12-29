@@ -222,6 +222,15 @@ impl EventPane {
         self.event
     }
 
+    /// Whether an event has been read and is on show.
+    pub fn is_shown(&self) -> bool {
+        self.shown.is_some()
+    }
+
+    pub fn is_editing(&self) -> bool {
+        self.editor.is_some()
+    }
+
     /// Whether closing would lose something typed.
     pub fn has_unsaved(&self, cx: &App) -> bool {
         self.editor.as_ref().is_some_and(|e| e.changed(cx))

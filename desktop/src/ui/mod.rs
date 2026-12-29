@@ -2,19 +2,21 @@
 //! off the UI thread; a generation number drops answers that arrive too late.
 
 pub mod accounts;
+pub mod calendar;
+mod calendar_settings;
 mod chrome;
 pub mod compose;
 #[cfg(all(test, target_os = "linux"))]
 mod e2e;
-// Shown by the calendar screen, which comes from another branch.
-#[allow(dead_code)]
 pub mod event;
 mod list;
 mod ops;
 mod overlay;
 mod phone;
 mod reader;
+mod reminding;
 mod settings_screen;
+pub mod showcase;
 #[cfg(test)]
 mod tests;
 pub mod widgets;
@@ -30,8 +32,8 @@ use bemail_engine::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, KeyBinding, ScrollStrategy, Subscription, Task,
-    UniformListScrollHandle, WeakEntity, Window, actions, div, px,
+    App, Context, Entity, FocusHandle, Focusable as _, KeyBinding, ScrollHandle, ScrollStrategy,
+    Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, px,
 };
 use gpui_webview::WebView;
 
@@ -64,6 +66,7 @@ actions!(
         CheckMail,
         FocusSearch,
         OpenSettings,
+        OpenCalendar,
         Escape,
         SelectPrevious,
         SelectNext,
@@ -132,6 +135,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("mod-z", "Undo"),
     ("mod-shift-m", "Check mail now"),
     ("mod-k", "Search"),
+    ("mod-shift-c", "Calendar"),
     ("mod-,", "Settings"),
     ("up / down", "Previous or next message"),
     ("shift-up / down", "Extend the selection"),
@@ -174,6 +178,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(key("mod-k"), FocusSearch, mail),
         KeyBinding::new(key("mod-f"), FocusSearch, mail),
         KeyBinding::new(key("mod-,"), OpenSettings, mail),
+        KeyBinding::new(key("mod-shift-c"), OpenCalendar, mail),
         KeyBinding::new("escape", Escape, mail),
         KeyBinding::new("up", SelectPrevious, mail),
         KeyBinding::new("down", SelectNext, mail),
@@ -186,6 +191,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", Escape, menu),
         KeyBinding::new(key("mod-q"), Quit, None),
     ]);
+    calendar::bind_keys(cx);
     compose::bind_keys(cx);
     event::bind_keys(cx);
 }
@@ -193,6 +199,7 @@ pub fn bind_keys(cx: &mut App) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Mail,
+    Calendar,
     Accounts,
     Settings,
 }
@@ -302,6 +309,13 @@ pub struct Mail {
     pub toast: Option<Toast>,
     toast_generation: u64,
     pub accounts_view: Entity<accounts::Accounts>,
+    /// Made when it is first shown.
+    pub calendar: Option<Entity<calendar::CalendarScreen>>,
+    calendar_settings: Entity<calendar_settings::CalendarSettings>,
+    pub settings_scroll: ScrollHandle,
+    reminding: reminding::Reminding,
+    /// Reminders clicked in the system's notifications.
+    clicks: reminding::Clicks,
     pub composers: Vec<WeakEntity<compose::Compose>>,
     /// The next editor opens its file picker at once.
     pub attach_on_open: bool,
@@ -344,7 +358,10 @@ impl Mail {
                 cx,
             )
         });
+        let calendar_settings =
+            cx.new(|_| calendar_settings::CalendarSettings::new(config.service.clone(), theme));
         let subscriptions = vec![
+            cx.subscribe_in(&calendar_settings, window, Self::calendar_settings_event),
             cx.subscribe_in(&search, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.screen = Screen::Mail;
@@ -394,6 +411,13 @@ impl Mail {
         })
         .detach();
 
+        // Kept wherever the settings are.
+        let rung = crate::reminders::Rung::load(
+            config
+                .settings_path
+                .as_ref()
+                .map(|path| path.with_file_name("reminders.json")),
+        );
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut this = Self {
@@ -445,6 +469,11 @@ impl Mail {
             toast: None,
             toast_generation: 0,
             accounts_view,
+            calendar: None,
+            calendar_settings,
+            settings_scroll: ScrollHandle::new(),
+            reminding: reminding::Reminding::new(rung),
+            clicks: reminding::Clicks::default(),
             composers: Vec::new(),
             attach_on_open: false,
             waiting_mailto: None,
@@ -464,6 +493,9 @@ impl Mail {
         this.refresh_view(true, cx);
         this.open_first(window, cx);
         this.check_setup(cx);
+        this.calendar_settings
+            .update(cx, |view, cx| view.refresh(window, cx));
+        this.start_reminders(window, cx);
         this
     }
 
@@ -493,6 +525,11 @@ impl Mail {
             theme.apply_to_components(cx);
             self.accounts_view
                 .update(cx, |view, cx| view.set_theme(theme, cx));
+            self.calendar_settings
+                .update(cx, |view, cx| view.set_theme(theme, cx));
+            if let Some(calendar) = &self.calendar {
+                calendar.update(cx, |view, cx| view.set_theme(theme, cx));
+            }
             for composer in &self.composers {
                 composer
                     .update(cx, |composer, cx| composer.set_theme(theme, cx))
@@ -550,6 +587,22 @@ impl Mail {
 
     fn engine_events(&mut self, batch: Vec<Event>, window: &mut Window, cx: &mut Context<Self>) {
         let mut arrivals = Vec::new();
+        let calendar = batch.contains(&Event::CalendarChanged);
+        let mail = batch.iter().any(|event| *event != Event::CalendarChanged);
+        // An account that comes or goes brings or takes its calendars.
+        if calendar || batch.contains(&Event::AccountsChanged) {
+            self.calendar_settings
+                .update(cx, |view, cx| view.refresh(window, cx));
+        }
+        if calendar {
+            if let Some(calendar) = &self.calendar {
+                calendar.update(cx, |view, cx| view.refresh(cx));
+            }
+            self.read_reminders(cx);
+        }
+        if !mail {
+            return;
+        }
         for event in batch {
             match event {
                 Event::MailChanged { new, .. } => arrivals.extend(new),
@@ -1218,6 +1271,71 @@ impl Mail {
         cx.notify();
     }
 
+    /// The calendar takes the window; its keys work at once.
+    pub fn show_calendar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.screen = Screen::Calendar;
+        self.folder_pane = false;
+        let calendar = match &self.calendar {
+            Some(calendar) => calendar.clone(),
+            None => {
+                let (service, theme) = (self.service.clone(), self.theme);
+                let calendar = cx.new(|cx| {
+                    calendar::CalendarScreen::new(service, theme, zone_name(), window, cx)
+                });
+                self._subscriptions
+                    .push(cx.subscribe_in(&calendar, window, Self::calendar_event));
+                self.calendar = Some(calendar.clone());
+                calendar
+            }
+        };
+        window.focus(&calendar.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn calendar_event(
+        &mut self,
+        _: &Entity<calendar::CalendarScreen>,
+        event: &calendar::CalendarScreenEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            calendar::CalendarScreenEvent::Calendars => self.show_calendar_settings(window, cx),
+            calendar::CalendarScreenEvent::UpdatePassword(id) => {
+                self.update_password(*id, window, cx)
+            }
+        }
+    }
+
+    /// Settings, with the calendars in view.
+    pub fn show_calendar_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.screen = Screen::Settings;
+        self.settings_scroll
+            .scroll_to_top_of_item(settings_screen::CALENDARS);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn calendar_settings_event(
+        &mut self,
+        _: &Entity<calendar_settings::CalendarSettings>,
+        event: &calendar_settings::CalendarSettingsEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use calendar_settings::CalendarSettingsEvent as E;
+        match event {
+            E::Failed(text) => self.show_toast(Toast::error(text.clone()), cx),
+            E::UpdatePassword(id) => self.update_password(*id, window, cx),
+        }
+    }
+
+    fn update_password(&mut self, id: AccountId, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_accounts(window, cx);
+        self.accounts_view
+            .update(cx, |view, cx| view.edit(id, window, cx));
+    }
+
     fn accounts_event(
         &mut self,
         _: &Entity<accounts::Accounts>,
@@ -1313,6 +1431,14 @@ impl Mail {
     }
 }
 
+/// This computer's time zone, by the name the engine knows it by.
+fn zone_name() -> String {
+    jiff::tz::TimeZone::system()
+        .iana_name()
+        .unwrap_or("UTC")
+        .to_string()
+}
+
 fn downloads_dir() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
@@ -1353,6 +1479,7 @@ impl Render for Mail {
                 Screen::Mail => body
                     .child(self.list_column(window, cx))
                     .child(self.reader(window, cx)),
+                Screen::Calendar => body.child(above_toast().children(self.calendar.clone())),
                 Screen::Accounts => body.child(above_toast().child(self.accounts_view.clone())),
                 Screen::Settings => body.child(above_toast().child(self.settings_screen(cx))),
             }
@@ -1383,6 +1510,11 @@ impl Render for Mail {
                 this.screen = Screen::Settings;
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &OpenCalendar, window, cx| {
+                if this.accounts_loaded && !this.accounts.is_empty() {
+                    this.show_calendar(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.screen = Screen::Mail;
                 this.search
@@ -1405,8 +1537,10 @@ impl Render for Mail {
                 cx.listener(|this, _: &ExtendNext, window, cx| this.step(1, true, window, cx)),
             )
             .on_action(cx.listener(|this, _: &SelectEvery, _, cx| {
-                this.selection.all(&this.ids);
-                cx.notify();
+                if this.screen == Screen::Mail {
+                    this.selection.all(&this.ids);
+                    cx.notify();
+                }
             }))
             .size_full()
             .relative()

@@ -3,10 +3,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod accountform;
+mod calendar_view;
 mod css;
 mod demo;
-// The calendar screen, which shows the event pane, comes from another branch.
-#[allow(dead_code)]
 mod eventform;
 mod format;
 mod html;
@@ -14,6 +13,7 @@ mod icons;
 mod mail;
 mod paging;
 mod platform;
+mod reminders;
 mod richtext;
 mod selection;
 mod service;
@@ -36,6 +36,7 @@ use gpui_kit::{
 };
 
 use crate::settings::{Settings, ThemeChoice};
+use crate::ui::showcase::Part;
 use crate::ui::widgets::{Kind, pill};
 use crate::ui::{Config, Layout, Mail, Quit};
 
@@ -52,7 +53,8 @@ const FONT_FILES: [&[u8]; 6] = [
 
 const USAGE: &str = "usage: bemail [mailto:address] [--demo] [--demo-empty] [--demo-offline] \
 [--demo-conflict] [--demo-bulk N] [--layout mac|windows|linux] [--theme light|dark] [--data-dir DIR] \
-[--search TEXT] [--phone] [--smoke OUT.json]";
+[--search TEXT] [--phone] \
+[--show calendar|week|event|event-form|calendars] [--smoke OUT.json]";
 
 #[derive(Default)]
 struct Args {
@@ -65,6 +67,7 @@ struct Args {
     mailto: Option<String>,
     search: Option<String>,
     phone: bool,
+    show: Option<Part>,
 }
 
 fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args> {
@@ -116,6 +119,11 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args
                 parsed.search = Some(value("--search")?.to_string_lossy().into_owned());
             }
             Some("--phone") => parsed.phone = true,
+            Some("--show") => {
+                parsed.demo = true;
+                let part = value("--show")?.to_str().and_then(Part::named);
+                parsed.show = Some(part.context(USAGE)?);
+            }
             Some("--smoke") => parsed.smoke = Some(value("--smoke")?.into()),
             Some(url) if url.to_ascii_lowercase().starts_with("mailto:") => {
                 parsed.mailto = Some(url.to_string());
@@ -284,7 +292,7 @@ impl Render for NoEngine {
                         open_main_window(config, cx, move |new, mail, cx| {
                             // The new window first, so closing this one does not end the app.
                             old.update(cx, |_, window, _| window.remove_window()).ok();
-                            start(new, mail, None, false, cx);
+                            start(new, mail, None, false, None, cx);
                         });
                     },
                 )),
@@ -340,6 +348,7 @@ fn start(
     mail: Entity<Mail>,
     mailto: Option<String>,
     phone: bool,
+    show: Option<Part>,
     cx: &mut App,
 ) {
     cx.activate(true);
@@ -356,6 +365,9 @@ fn start(
                     mail.warm_webview(window, cx);
                     if phone {
                         mail.set_up_phone(window, cx);
+                    }
+                    if let Some(part) = show {
+                        mail.show_part(part, window, cx);
                     }
                 });
             })
@@ -395,6 +407,7 @@ fn menus(cx: &mut App) {
             MenuItem::action("Archive", ui::Archive),
             MenuItem::action("Check mail", ui::CheckMail),
         ]),
+        Menu::new("Calendar").items([MenuItem::action("Show calendar", ui::OpenCalendar)]),
     ]);
 }
 
@@ -453,7 +466,7 @@ fn main() -> Result<()> {
         search: args.search,
     };
     let mailto = args.mailto;
-    let phone = args.phone;
+    let (phone, show) = (args.phone, args.show);
 
     let (urls, opened_urls) = async_channel::unbounded();
     let application = display.application.with_assets(icons::Assets);
@@ -499,7 +512,7 @@ fn main() -> Result<()> {
                     cx.activate(true);
                     smoke::run(smoke, xwayland, window, mail, cx);
                 }
-                None => start(window, mail, mailto, phone, cx),
+                None => start(window, mail, mailto, phone, show, cx),
             }),
         }
     });
@@ -522,5 +535,10 @@ mod tests {
         assert_eq!(args.mailto.as_deref(), Some("mailto:a@example.com"));
         assert!(parse(&["--layout", "amiga"]).is_err());
         assert!(parse(&["--smoke"]).is_err());
+        assert_eq!(
+            parse(&["--show", "week"]).expect("parse").show,
+            Some(Part::Week)
+        );
+        assert!(parse(&["--show", "moon"]).is_err());
     }
 }

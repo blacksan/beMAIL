@@ -871,7 +871,7 @@ dependencies = [
 
 [[package]]
 name = "bemail"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -895,6 +895,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sys-locale",
  "winresource",
  "wry",
  "x11rb",
@@ -902,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "bemail-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-channel",
  "base64 0.23.1",
@@ -925,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "bemail-mobile"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ammonia",
  "async-channel",
