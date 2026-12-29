@@ -388,17 +388,13 @@ impl EventPane {
     }
 
     pub(super) fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
-        let leaving = self.leaving;
         self.dismiss(window, cx);
         match act {
             Act::Dismiss => {}
             Act::Edit(scope) => self.edit_scope(scope, window, cx),
             Act::Delete(scope) => self.delete(scope, cx),
             Act::Save => self.save(true, window, cx),
-            Act::Discard => {
-                self.leaving = leaving;
-                self.leave_form(window, cx);
-            }
+            Act::Discard => self.leave_form(window, cx),
         }
     }
 

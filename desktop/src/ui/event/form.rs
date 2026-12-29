@@ -336,8 +336,8 @@ fn label(t: &Theme, text: &'static str) -> Div {
         .child(text)
 }
 
-fn heading(text: &'static str) -> Div {
-    div().font_weight(SEMIBOLD).child(text)
+fn heading(text: impl Into<SharedString>) -> Div {
+    div().font_weight(SEMIBOLD).child(text.into())
 }
 
 impl EventPane {
@@ -614,7 +614,7 @@ impl EventPane {
                         .items_center()
                         .justify_between()
                         .child(turn("month-before", "Previous month", "line-back", -1))
-                        .child(heading("").child(shown.strftime("%B %Y").to_string()))
+                        .child(heading(shown.strftime("%B %Y").to_string()))
                         .child(turn("month-after", "Next month", "line-chevron", 1)),
                 )
                 .child(div().flex().children(
@@ -806,13 +806,21 @@ impl EventPane {
             .when(form.kind == RepeatKind::Weekly, |d| {
                 let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
                 d.child(
-                    chips().children(names.into_iter().zip(1..).map(|(name, day)| {
-                        chip(&t, ("weekday", day as usize), name, on.contains(&day)).on_click(
-                            cx.listener(move |this, _, window, cx| {
-                                this.change(window, cx, |form| form.toggle_weekday(day));
-                            }),
-                        )
-                    })),
+                    // All seven in one row.
+                    div()
+                        .flex()
+                        .gap(px(4.))
+                        .children(names.into_iter().zip(1..).map(|(name, day)| {
+                            chip(&t, ("weekday", day as usize), name, on.contains(&day))
+                                .flex_1()
+                                .min_w_0()
+                                .px(px(0.))
+                                .justify_center()
+                                .text_size(px(13.))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.change(window, cx, |form| form.toggle_weekday(day));
+                                }))
+                        })),
                 )
             })
             .when(form.kind != RepeatKind::Never, |d| {

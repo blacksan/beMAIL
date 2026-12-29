@@ -312,7 +312,7 @@ fn closing_asks_before_losing_changes(cx: &mut TestAppContext) {
     assert_eq!(pane.dialog(cx), None);
     assert!(pane.unsaved(cx) && pane.events().is_empty());
     pane.text(cx, " more");
-    pane.update(cx, |p, window, cx| p.ask_close(window, cx));
+    pane.keys(cx, "escape");
     assert_eq!(pane.dialog(cx), Some(Dialog::Discard));
     pane.update(cx, |p, window, cx| {
         p.act(super::view::Act::Discard, window, cx)
