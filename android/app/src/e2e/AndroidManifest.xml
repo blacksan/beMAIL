@@ -8,5 +8,9 @@
             android:name=".CheckNow"
             android:exported="true"
             tools:ignore="ExportedReceiver" />
+        <receiver
+            android:name=".ScanResult"
+            android:exported="true"
+            tools:ignore="ExportedReceiver" />
     </application>
 </manifest>

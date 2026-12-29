@@ -34,6 +34,7 @@ import androidx.lifecycle.viewModelScope
 import com.bemail.core.data.AccountManager
 import com.bemail.core.data.MailRepository
 import com.bemail.core.designsystem.component.AppCard
+import com.bemail.core.designsystem.component.CardRow
 import com.bemail.core.designsystem.component.HidingTopBarScaffold
 import com.bemail.core.designsystem.component.PillIconButton
 import com.bemail.core.designsystem.component.PillTopBar
@@ -103,6 +104,7 @@ fun AccountsScreen(
     onCheckMail: () -> Unit,
     onOpenAccount: (Account) -> Unit,
     onAddAccount: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -129,6 +131,17 @@ fun AccountsScreen(
                             if (i > 0) RowDivider()
                             AccountRow(line) { onOpenAccount(line.account) }
                         }
+                    }
+                }
+                item(key = "share") {
+                    SectionLabel("Another device")
+                    AppCard(Modifier.padding(horizontal = 16.dp)) {
+                        CardRow(
+                            "Set up another device",
+                            "Shows a code to scan there, without passwords",
+                            onClick = onShare,
+                            leading = { TintedIcon(BeIcons.Qr, scheme.primary) },
+                        )
                     }
                 }
                 state.storage?.let { bytes ->

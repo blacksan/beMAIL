@@ -7,6 +7,7 @@ for them at the end.
 """
 import base64
 import email
+import json
 import pathlib
 import re
 import secrets
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import time
 import traceback
+import zlib
 import xml.etree.ElementTree as ET
 from email.message import EmailMessage
 from email.utils import formatdate
@@ -23,7 +25,7 @@ import mail_servers as servers_module
 
 APP = "com.bemail.app"
 HOST = "10.0.2.2"
-ALICE, BOB, CAROL = "alice@mail.test", "bob@mail.test", "carol@mail.test"
+ALICE, BOB, CAROL, DAVE = "alice@mail.test", "bob@mail.test", "carol@mail.test", "dave@mail.test"
 
 apk, certs, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
 out.mkdir(exist_ok=True)
@@ -412,6 +414,57 @@ def motion(servers):
     expect("All inboxes")
 
 
+def another_device(servers):
+    step("the code for another device, read from a picture of the screen")
+    tab("Accounts")
+    scroll_to("Set up another device")
+    tap("Set up another device", pause=4)
+    expect("Code with your account settings")
+    shot("share_code")
+    read = subprocess.run(["zbarimg", "-q", "--raw", str(out / "e2e_share_code.png")], capture_output=True, text=True)
+    code = read.stdout.strip()
+    assert code.startswith("BEMAIL1:"), f"the code on the screen cannot be read: {code[:20]!r}"
+
+    def unpack(text):
+        text = text.partition(":")[2]
+        return json.loads(zlib.decompress(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)), -15))
+
+    wire = unpack(code)
+    assert [a["e"] for a in wire["a"]] == [ALICE, BOB], wire
+    assert PASSWORD not in json.dumps(wire), "a password is in the code"
+    back()
+
+    step("the camera opens to scan")
+    tap("Add account")
+    scroll_to("Scan a code")
+    tap("Scan a code", pause=4)
+    tap("While using the app", exact=True, pause=8)
+    expect("Hold the camera over the code")
+    shot("scan")
+    for _ in range(2):
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(2)
+
+    step("an account from a scanned code needs only its password")
+    servers.dovecot.deliver(DAVE, mail("Dave hello e2e", DAVE, "Hello Dave.", minutes_ago=1))
+    dave = dict(wire["a"][0], e=DAVE, n="Dave")
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    packed = packer.compress(json.dumps({"a": [wire["a"][0], dave], "s": wire["s"]}).encode()) + packer.flush()
+    code = "BEMAIL1:" + base64.urlsafe_b64encode(packed).decode().rstrip("=")
+    shell(f"am broadcast -n {APP}/.ScanResult --es code '{code}'")
+    expect("1 to add")
+    expect("Added", exact=True)
+    shot("import")
+    tap(DAVE, pause=3)
+    fill("Password", PASSWORD)
+    tap("Test and connect", pause=3)
+    expect("Everything is added", seconds=90)
+    shot("import_done")
+    tap("Done", exact=True)
+    tab("Inbox")
+    expect("Dave hello e2e", seconds=90)
+
+
 def secrets_must_not_show():
     step("search the log and the app's files for the passwords")
     needles = []
@@ -441,10 +494,11 @@ def secrets_must_not_show():
 def main():
     with tempfile.TemporaryDirectory() as temp:
         pathlib.Path(temp).chmod(0o755)
-        servers = servers_module.Servers(temp, certs, {ALICE: PASSWORD, BOB: PASSWORD})
+        servers = servers_module.Servers(temp, certs, {ALICE: PASSWORD, BOB: PASSWORD, DAVE: PASSWORD})
         try:
             run(servers)
             motion(servers)
+            another_device(servers)
             secrets_must_not_show()
             crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
             assert f"Process: {APP}" not in crash, "the app crashed"

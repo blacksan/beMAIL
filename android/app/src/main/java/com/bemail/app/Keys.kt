@@ -38,9 +38,29 @@ data object AddProviderKey : NavKey
 @Serializable
 data class SignInKey(val kind: AccountKind) : NavKey
 
-/** The account form: new, prefilled for Gmail with an app password, or changing [accountId]. */
+/**
+ * The account form: new, prefilled for Gmail with an app password, changing [accountId], or filled in with the account at
+ * [position] of a scanned [code].
+ */
 @Serializable
-data class AddAccountKey(val kind: AccountKind, val gmail: Boolean = false, val accountId: String? = null) : NavKey
+data class AddAccountKey(
+    val kind: AccountKind,
+    val gmail: Boolean = false,
+    val accountId: String? = null,
+    val code: String? = null,
+    val position: Int = 0,
+) : NavKey
+
+/** Shows this device's accounts as a code. */
+@Serializable
+data object ShareKey : NavKey
+
+@Serializable
+data object ScanKey : NavKey
+
+/** What a scanned code holds. */
+@Serializable
+data class ImportKey(val code: String) : NavKey
 
 @Serializable
 data object LicencesKey : NavKey

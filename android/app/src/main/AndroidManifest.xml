@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Permissions: the network (INTERNET, ACCESS_NETWORK_STATE) for mail, and notifications for new mail. WorkManager adds
+  Permissions: the network (INTERNET, ACCESS_NETWORK_STATE) for mail, notifications for new mail, and
+  the camera, asked for only to scan another device's code. WorkManager adds
   WAKE_LOCK and RECEIVE_BOOT_COMPLETED so that the background check runs on time and after a restart. Its foreground
   service permission is removed: beMAIL has no foreground service.
 -->
@@ -10,7 +11,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+
+    <!-- Nothing but scanning needs a camera. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
         android:name=".BeMailApplication"

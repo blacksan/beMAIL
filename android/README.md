@@ -11,6 +11,7 @@ with an app password. Browser sign-in (Gmail, Outlook) is not built; the screens
 - Writing: new, reply, reply all, forward, attachments, formatting, drafts, send with undo, outbox; a message that may
   or may not have left is marked and never sent again without asking
 - HTML mail sanitised in Rust and shown with JavaScript off; remote pictures on request
+- Setting up another device with a QR code, without passwords (format: `core/model/TransferCode.kt`)
 - Opening and saving attachments; `mailto:` links and sharing into the app
 - IMAP push while the app is open, a background check with WorkManager, notifications with a channel per account
 
@@ -60,4 +61,4 @@ Make a keystore once, and keep it and its password safe (updates must be signed 
 - `app`: activity, navigation (Navigation 3), wiring, background work, notifications
 - `core/model`, `core/data` (repository interfaces), `core/testing` (sample mail for tests), `core/engine` (the Rust engine),
   `core/datastore`, `core/designsystem`, `core/ui`
-- `feature/inbox`, `message`, `compose`, `accounts`, `settings`
+- `feature/inbox`, `message`, `compose`, `accounts`, `settings`, `transfer` (the QR code)
