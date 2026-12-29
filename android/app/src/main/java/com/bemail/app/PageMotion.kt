@@ -18,8 +18,8 @@ import com.bemail.core.designsystem.component.OdinEasing
  * exact reverse, and a back swipe moves the pages with the finger. Dimming is the lower page fading towards the
  * black that lies behind the pages.
  */
-const val PAGE_MOVE_MS = 500
-private const val TAB_FADE_MS = 220
+const val PAGE_MOVE_MS = 200
+private const val TAB_FADE_MS = 150
 private const val DIMMED = 0.55f
 
 /** How far the lower page drifts. */

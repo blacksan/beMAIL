@@ -398,8 +398,8 @@ def motion(servers):
     expect("HTMLMARKER")
     back()
 
-    step("page motion, ten times slower")
-    shell("settings put global animator_duration_scale 10")
+    step("page motion, 25 times slower")
+    shell("settings put global animator_duration_scale 25")
     time.sleep(1)
     tap("Plain hello e2e", pause=0.6)
     shot("page_opening")
