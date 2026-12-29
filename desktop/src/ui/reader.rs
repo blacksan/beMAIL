@@ -7,7 +7,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, Div, InteractiveText, Role, SharedString, Stateful, StyledText,
-    UnderlineStyle, Window, div, img, point, px, white,
+    UnderlineStyle, Window, div, img, point, px, rgb,
 };
 
 use super::widgets::{
@@ -100,6 +100,16 @@ impl Mail {
                 action("trash", "Delete", "trash", t.err)
                     .on_click(cx.listener(|this, _, window, cx| this.delete_selected(window, cx))),
             )
+            .when(has_text, |d| {
+                d.child(
+                    action("more", "More actions", "line-more", t.ink).on_click(cx.listener(
+                        |this, event: &gpui_kit::ClickEvent, window, cx| {
+                            let at = event.position();
+                            this.open_more_menu(point(at.x, at.y + px(30.)), window, cx)
+                        },
+                    )),
+                )
+            })
     }
 
     fn heading(&self, m: &Message, narrow: bool, cx: &mut Context<Self>) -> Div {
@@ -423,8 +433,12 @@ impl Mail {
     fn html_body(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let column = div().flex_1().min_h_0().flex().flex_col().gap(px(10.));
-        // HTML mail keeps its light sheet in the dark theme.
-        let sheet = div().flex_1().min_h_0().bg(white()).overflow_hidden();
+        // In the colour of the page, which is white for a mail in its original colours.
+        let sheet = div()
+            .flex_1()
+            .min_h_0()
+            .bg(rgb(self.sheet_colour()))
+            .overflow_hidden();
         match &self.content {
             Content::Web { blocked_remote } => column
                 .when(*blocked_remote, |d| {
@@ -442,11 +456,11 @@ impl Mail {
                         ),
                     )
                 })
-                .child(if self.web_wanted() {
+                .child(if self.web_shown() {
                     sheet.children(self.webview.clone())
                 } else {
-                    // Something is open above. A blank sheet in the page's own white stands
-                    // in for it; redrawn text would jump.
+                    // Something is open above, or the page is not there yet. A blank sheet
+                    // stands in for it; redrawn text would jump.
                     sheet
                 }),
             _ => column,

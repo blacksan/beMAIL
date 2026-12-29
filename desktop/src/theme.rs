@@ -1,5 +1,6 @@
 //! Colours from `design/mock_gen.py` (DARK and LIGHT).
 
+use bemail_engine::colour::HtmlTheme;
 use gpui_kit::{App, BoxShadow, Hsla, Rgba, point, px, rgb, rgba};
 
 #[derive(Clone, Copy)]
@@ -26,6 +27,14 @@ pub struct Theme {
 
 pub fn hex(value: u32) -> Hsla {
     rgb(value).into()
+}
+
+/// Back to `0xRRGGBB`.
+fn number(colour: Hsla) -> u32 {
+    let colour = Rgba::from(colour);
+    [colour.r, colour.g, colour.b]
+        .iter()
+        .fold(0, |all, part| (all << 8) | (part * 255.).round() as u32)
 }
 
 fn hexa(value: u32) -> Hsla {
@@ -79,6 +88,17 @@ impl Theme {
         }
     }
 
+    /// The colours of the reader's card, for the mail that lies on it.
+    pub fn mail(&self) -> HtmlTheme {
+        HtmlTheme {
+            dark: self.dark,
+            background: number(self.s1),
+            text: number(self.ink),
+            muted: number(self.mut_),
+            link: number(self.pri),
+        }
+    }
+
     /// The soft shadow under floating pills.
     pub fn lift(&self) -> Vec<BoxShadow> {
         let (color, blur, y) = if self.dark {
@@ -114,5 +134,18 @@ impl Theme {
         theme.colors.input = self.line;
         theme.colors.ring = self.pri;
         cx.refresh_windows();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mail_gets_the_very_colours_of_its_card() {
+        assert_eq!(Theme::new(true).mail().background, 0x12172A);
+        assert_eq!(Theme::new(true).mail().text, 0xE9EBF5);
+        assert_eq!(Theme::new(false).mail().background, 0xFFFFFF);
+        assert_eq!(Theme::new(false).mail().link, 0x3F51B5);
     }
 }

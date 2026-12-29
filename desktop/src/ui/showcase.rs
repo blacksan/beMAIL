@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, Window, point, px};
 
-use super::Mail;
+use super::{Content, Mail};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -16,6 +16,10 @@ pub enum Part {
     EventForm,
     /// The calendars in Settings.
     Calendars,
+    /// The open mail in the colours it was written with.
+    OriginalColours,
+    /// The reader's menu.
+    MailMenu,
 }
 
 impl Part {
@@ -26,6 +30,8 @@ impl Part {
             "event" => Self::Event,
             "event-form" => Self::EventForm,
             "calendars" => Self::Calendars,
+            "original-colours" => Self::OriginalColours,
+            "mail-menu" => Self::MailMenu,
             _ => return None,
         })
     }
@@ -38,6 +44,10 @@ impl Mail {
     pub fn show_part(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) {
         if part == Part::Calendars {
             self.show_calendar_settings(window, cx);
+            return;
+        }
+        if matches!(part, Part::OriginalColours | Part::MailMenu) {
+            self.show_mail_part(part, window, cx);
             return;
         }
         self.show_calendar(window, cx);
@@ -69,9 +79,34 @@ impl Mail {
                             calendar.open(event.event, event.occurrence, window, cx);
                         }
                     }
-                    Part::Calendar | Part::Calendars => {}
+                    _ => {}
                 })
                 .ok();
+        })
+        .detach();
+    }
+
+    fn show_mail_part(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            for _ in 0..500 {
+                let ready = this.read_with(cx, |this, _| {
+                    this.can_switch_colours() && !matches!(this.content, Content::Loading)
+                });
+                if ready.unwrap_or(true) {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            }
+            this.update_in(cx, |this, window, cx| match part {
+                Part::OriginalColours => this.toggle_original_colours(window, cx),
+                _ => {
+                    let at = point(window.viewport_size().width - px(60.), px(100.));
+                    this.open_more_menu(at, window, cx)
+                }
+            })
+            .ok();
         })
         .detach();
     }

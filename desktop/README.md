@@ -21,6 +21,7 @@ Flags for development:
 | `--search TEXT` | Starts with a search |
 | `--phone` | Starts with "Set up a phone" open |
 | `--show calendar\|week\|event\|event-form\|calendars` | Starts the demo in that part of the calendar, or in its settings |
+| `--show original-colours\|mail-menu` | Opens the first HTML mail in its own colours, or with the reader's menu |
 | `--demo-conflict` | Starts with a calendar change the server did not take |
 | `--smoke out.json` | Drives the window, writes a report, fails if a check fails |
 
@@ -61,8 +62,10 @@ Reminders ring only while the app runs. Each is a system notification and a line
 
 - `ammonia` removes scripts, frames, forms, event handlers and remote images.
 - `<style>` blocks and `style` attributes are parsed and rewritten from an allow list: no `url()`, `@import`, `@font-face` or fixed positions.
-- A content security policy blocks remote content, and the web view runs no script and follows no link. Links open in the browser.
-- The web view sits above everything the app draws. It is hidden only while a dialog or a menu lies over it; a blank white sheet stands in. Menus open beside it when they can.
+- The mail takes the theme's colours and font: `bemail_engine::colour` decides each colour, for Android too; `src/css.rs` applies it to style blocks. A sender's own `prefers-color-scheme` rules are dropped. In the dark theme, More, "Original colours" shows one mail as it was written. Replies quote the original.
+- A mail built for a fixed width shrinks only in a reader narrower than that.
+- A content security policy blocks remote content (the app's font is inside the page), and the web view runs no script and follows no link. Links open in the browser.
+- The web view sits above everything the app draws. It is hidden only while a dialog or a menu lies over it; a blank sheet in the page's colour stands in, as it does until a new page is ready. Menus open beside it when they can.
 
 ## Known limits
 

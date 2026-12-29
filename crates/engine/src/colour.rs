@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 
 /// The colours of the page a mail is shown on, as `0xRRGGBB`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HtmlTheme {
     pub dark: bool,
     pub background: u32,
@@ -176,18 +176,25 @@ impl HtmlTheme {
             if i > 0 {
                 out.push(';');
             }
-            let role = declaration
-                .split_once(':')
-                .and_then(|(name, _)| role_of(&name.trim().to_ascii_lowercase()));
-            match (role, declaration.split_once(':')) {
-                (Some(role), Some((name, value))) => {
+            match declaration.split_once(':') {
+                Some((name, value)) => {
                     out.push_str(name);
                     out.push(':');
-                    self.value(value, role, &mut out);
+                    out.push_str(&self.declared(name, value));
                 }
-                _ => out.push_str(declaration),
+                None => out.push_str(declaration),
             }
         }
+        Cow::Owned(out)
+    }
+
+    /// The value of one declaration, its colours fitted to what `property` paints.
+    pub fn declared<'a>(&self, property: &str, value: &'a str) -> Cow<'a, str> {
+        let Some(role) = role_of(&property.trim().to_ascii_lowercase()) else {
+            return Cow::Borrowed(value);
+        };
+        let mut out = String::with_capacity(value.len());
+        self.value(value, role, &mut out);
         Cow::Owned(out)
     }
 
@@ -220,8 +227,13 @@ impl HtmlTheme {
 
 fn role_of(property: &str) -> Option<Role> {
     match property {
-        "color" | "-webkit-text-fill-color" => Some(Role::Text),
-        "background" | "background-color" | "background-image" => Some(Role::Background),
+        "color" | "-webkit-text-fill-color" | "text-decoration" | "text-decoration-color" => {
+            Some(Role::Text)
+        }
+        // A white shadow under dark text would blur the light text it turns into.
+        "background" | "background-color" | "background-image" | "text-shadow" | "box-shadow" => {
+            Some(Role::Background)
+        }
         p if p.starts_with("border") || p.starts_with("outline") => Some(Role::Border),
         _ => None,
     }
@@ -397,6 +409,14 @@ mod tests {
         assert_eq!(DARK.style("background:white"), "background:#12172a");
         assert_eq!(DARK.attribute("FFFFFF", Role::Background), "#12172a");
         assert_eq!(DARK.attribute("windowtext", Role::Text), "#e6e8f4");
+    }
+
+    #[test]
+    fn shadows_do_not_glow() {
+        assert_eq!(
+            DARK.style("text-shadow:0 1px 0 #fff;box-shadow:0 1px 2px rgba(0,0,0,.3)"),
+            "text-shadow:0 1px 0 #12172a;box-shadow:0 1px 2px rgba(0,0,0,.3)"
+        );
     }
 
     #[test]

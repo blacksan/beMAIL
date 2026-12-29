@@ -3,9 +3,11 @@
 pub mod api;
 mod auth;
 mod calendar;
+pub mod colour;
 mod compose;
 mod discover;
 mod engine;
+pub mod fit;
 mod imap;
 mod mime;
 mod mutf7;

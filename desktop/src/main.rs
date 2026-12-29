@@ -54,7 +54,7 @@ const FONT_FILES: [&[u8]; 6] = [
 const USAGE: &str = "usage: bemail [mailto:address] [--demo] [--demo-empty] [--demo-offline] \
 [--demo-conflict] [--demo-bulk N] [--layout mac|windows|linux] [--theme light|dark] [--data-dir DIR] \
 [--search TEXT] [--phone] \
-[--show calendar|week|event|event-form|calendars] [--smoke OUT.json]";
+[--show calendar|week|event|event-form|calendars|original-colours|mail-menu] [--smoke OUT.json]";
 
 #[derive(Default)]
 struct Args {

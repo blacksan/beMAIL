@@ -446,7 +446,7 @@ fn samples(state: &mut State, accounts: &[AccountId; 4], beacon: &str, newest: T
     } else {
         beacon
     };
-    let samples: [(&str, &str, &str, usize, String); 4] = [
+    let samples: [(&str, &str, &str, usize, String); 5] = [
         (
             "Allotment Letter",
             "HTML: seed swap newsletter",
@@ -474,6 +474,13 @@ fn samples(state: &mut State, accounts: &[AccountId; 4], beacon: &str, newest: T
             "Script, tracking pixel, form, iframe and meta refresh.",
             2,
             include_str!("../../assets/samples/hostile.html").replace("{{BEACON}}", beacon),
+        ),
+        (
+            "Lantern Project",
+            "HTML: release 4.2 with style blocks",
+            "Search is faster, and lists keep their place.",
+            1,
+            include_str!("../../assets/samples/styled.html").into(),
         ),
     ];
     for (k, (from, subject, preview, ix, html)) in samples.into_iter().enumerate() {

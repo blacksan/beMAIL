@@ -17,6 +17,12 @@ pub enum WebEvent {
     Blocked(String),
 }
 
+/// `0xRRGGBB` as the web view takes it.
+pub fn rgba(colour: u32) -> wry::RGBA {
+    let [_, r, g, b] = colour.to_be_bytes();
+    (r, g, b, 255)
+}
+
 fn is_own_document(url: &str) -> bool {
     // WebView2 reports a loaded HTML string as a data: URL, the others as about:blank.
     url == "about:blank" || (cfg!(windows) && url.starts_with("data:text/html"))
@@ -35,10 +41,11 @@ fn refused(url: String) -> WebEvent {
 }
 
 /// `profile` is where WebView2 keeps its data; the default, beside the executable, is not
-/// writable once installed.
+/// writable once installed. `background` shows until a page is painted.
 pub fn create<T>(
     events: Sender<WebEvent>,
     profile: &Path,
+    background: u32,
     window: &mut Window,
     cx: &mut Context<T>,
 ) -> wry::Result<Entity<WebView>> {
@@ -59,6 +66,7 @@ pub fn create<T>(
         .with_incognito(true)
         .with_devtools(false)
         .with_focused(false)
+        .with_background_color(rgba(background))
         .with_navigation_handler(move |url| {
             let own = is_own_document(&url);
             if !own {

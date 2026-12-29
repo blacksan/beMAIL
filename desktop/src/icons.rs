@@ -60,6 +60,7 @@ assets!(
     "line-x",
     "line-check",
     "line-list",
+    "line-more",
     "mark",
 );
 
