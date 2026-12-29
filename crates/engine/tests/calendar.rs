@@ -746,7 +746,8 @@ impl Zimbra {
                 collection("Tasks", "Tasks", "VTODO", "write", 1),
                 collection("Shared%20diary", "Shared diary", "VEVENT", "read", 1),
             )),
-            ("REPORT", "Shared diary/") => multistatus(""),
+            // A share the server will not open must not stop the rest.
+            ("REPORT" | "PROPFIND", "Shared diary/") => (403, String::new(), String::new()),
             ("REPORT", "Calendar/") if body.contains("calendar-query") => multistatus(
                 &self
                     .events
@@ -917,9 +918,13 @@ fn a_zimbra_like_server() {
     }
 
     // An unchanged calendar is not listed again.
-    let reports = state.lock().unwrap().count("REPORT");
+    let listed = |state: &Zimbra| {
+        let of_calendar = |r: &&(String, String, bool)| r.0 == "REPORT" && r.1.contains("Calendar");
+        state.requests.iter().filter(of_calendar).count()
+    };
+    let before = listed(&state.lock().unwrap());
     s.synced();
-    assert_eq!(state.lock().unwrap().count("REPORT"), reports);
+    assert_eq!(listed(&state.lock().unwrap()), before);
 
     // The answer to a new event is lost: it is found there, not sent twice.
     state.lock().unwrap().lose_answer = true;

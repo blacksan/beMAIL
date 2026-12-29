@@ -263,8 +263,22 @@ impl Run<'_> {
                 Ok(())
             })?;
         }
+        let mut failed = 0;
+        let mut why = None;
         for (calendar, href, tag) in &tags {
-            self.pull(&mut http, *calendar, href, tag)?;
+            match self.pull(&mut http, *calendar, href, tag) {
+                Ok(()) => {}
+                // One calendar the server will not open must not stop the others.
+                Err(e @ (Error::Server(_) | Error::NotFound)) => {
+                    log::warn!("a calendar could not be read");
+                    failed += 1;
+                    why = Some(e);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(e) = why.filter(|_| failed == tags.len()) {
+            return Err(e);
         }
         self.push(&mut http)?;
         Ok(!calendars.is_empty())
