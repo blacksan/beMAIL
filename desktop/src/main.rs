@@ -5,6 +5,9 @@
 mod accountform;
 mod css;
 mod demo;
+// The calendar screen, which shows the event pane, comes from another branch.
+#[allow(dead_code)]
+mod eventform;
 mod format;
 mod html;
 mod icons;
