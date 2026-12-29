@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use bemail_engine::{AccountId, DraftId, FolderId, FolderRole, MessageId};
+use bemail_engine::{AccountId, DraftId, EventId, FolderId, FolderRole, MessageId};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Bounds, Context, Div, MouseButton, Pixels, Point, Role, SharedString, Size, Window,
@@ -76,6 +76,8 @@ pub struct Toast {
     pub text: SharedString,
     pub error: bool,
     pub undo: Option<Undo>,
+    /// The event a reminder is about.
+    pub event: Option<(EventId, i64)>,
     pub lasts: Duration,
 }
 
@@ -85,6 +87,7 @@ impl Toast {
             text: text.into(),
             error: false,
             undo: None,
+            event: None,
             lasts: Duration::from_secs(6),
         }
     }
@@ -99,6 +102,11 @@ impl Toast {
 
     pub fn with_undo(mut self, undo: Undo) -> Self {
         self.undo = Some(undo);
+        self
+    }
+
+    pub fn with_event(mut self, event: EventId, occurrence: i64) -> Self {
+        self.event = Some((event, occurrence));
         self
     }
 }
@@ -400,6 +408,18 @@ impl Mail {
     pub fn toast_view(&self, cx: &mut Context<Self>) -> Option<Div> {
         let t = self.theme;
         let toast = self.toast.as_ref()?;
+        let action = |id: &'static str, label: &'static str| {
+            button(&t, id, label)
+                .h(px(40.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .bg(t.pri)
+                .text_color(t.onpri)
+                .font_weight(SEMIBOLD)
+                .child(label)
+        };
         let row = div()
             .id("toast")
             .role(Role::Status)
@@ -422,18 +442,17 @@ impl Mail {
             .child(div().flex_1().min_w_0().child(toast.text.clone()))
             .when(toast.undo.is_some(), |d| {
                 d.child(
-                    button(&t, "undo", "Undo")
-                        .h(px(40.))
-                        .px(px(16.))
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .bg(t.pri)
-                        .text_color(t.onpri)
-                        .font_weight(SEMIBOLD)
-                        .child("Undo")
+                    action("undo", "Undo")
                         .on_click(cx.listener(|this, _, window, cx| this.undo(window, cx))),
                 )
+            })
+            .when_some(toast.event, |d, (event, occurrence)| {
+                d.child(action("open-event", "Open").on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.toast = None;
+                        this.open_event(event, occurrence, window, cx);
+                    },
+                )))
             });
         Some(div().flex().justify_center().child(row))
     }

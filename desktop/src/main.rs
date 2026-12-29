@@ -11,6 +11,7 @@ mod icons;
 mod mail;
 mod paging;
 mod platform;
+mod reminders;
 mod richtext;
 mod selection;
 mod service;
