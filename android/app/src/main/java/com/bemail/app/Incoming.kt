@@ -35,7 +35,7 @@ internal fun composeRequest(intent: Intent): ComposeRequest? = when (intent.acti
 
 /** Turns [request] into a saved draft and opens it. Nothing is sent without the user pressing Send. */
 internal suspend fun draftFrom(container: AppContainer, request: ComposeRequest) {
-    val env = if (container.settings.settings.first().demo) container.demo else container.real
+    val env = container.real
     try {
         val account = env.mail.observeAccounts().first().firstOrNull()
         if (account == null) {

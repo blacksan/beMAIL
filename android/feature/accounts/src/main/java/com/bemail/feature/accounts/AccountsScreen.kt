@@ -64,17 +64,16 @@ data class AccountsState(
     /** The first account that is downloading, with how far it is. */
     val downloading: Pair<Account, AccountStatus.Syncing>? = null,
     val checked: String = "",
-    /** Bytes of mail on this phone; null when there is nothing real to count. */
+    /** Bytes of mail on this phone; null when it could not be counted. */
     val storage: Long? = null,
-    val demo: Boolean = false,
 )
 
-class AccountsViewModel(private val repository: MailRepository, clock: Clock, manager: AccountManager?) : ViewModel() {
+class AccountsViewModel(repository: MailRepository, clock: Clock, manager: AccountManager) : ViewModel() {
     private val accounts = repository.observeAccounts()
 
     private val storage = accounts.map {
         try {
-            manager?.storageBytes()
+            manager.storageBytes()
         } catch (e: MailFailure) {
             null
         }
@@ -87,7 +86,6 @@ class AccountsViewModel(private val repository: MailRepository, clock: Clock, ma
             downloading = accounts.firstNotNullOfOrNull { a -> (a.status as? AccountStatus.Syncing)?.let { a to it } },
             checked = last?.let { "Last checked ${listTime(it, clock.instant(), clock.zone)}" }.orEmpty(),
             storage = bytes,
-            demo = repository.isDemo,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsState())
 }
@@ -125,14 +123,7 @@ fun AccountsScreen(
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
                 state.downloading?.let { (account, progress) -> item(key = "progress") { Progress(account, progress) } }
                 item(key = "accounts") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        SectionLabel("Your accounts")
-                        if (state.demo) Tag("Demo mail", scheme.secondary)
-                    }
+                    SectionLabel("Your accounts")
                     AppCard(Modifier.padding(horizontal = 16.dp)) {
                         state.accounts.forEachIndexed { i, line ->
                             if (i > 0) RowDivider()

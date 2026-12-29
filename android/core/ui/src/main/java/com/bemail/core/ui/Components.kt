@@ -1,6 +1,5 @@
 package com.bemail.core.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -121,36 +117,6 @@ fun MessageRow(row: MessageRowModel, onClick: () -> Unit, modifier: Modifier = M
                 if (row.starred) {
                     Icon(LineIcons.StarFilled, contentDescription = "Starred", Modifier.size(16.dp), tint = scheme.secondary)
                 }
-            }
-        }
-    }
-}
-
-private class Scene(val sky: Long, val hill: Long, val near: Long, val sun: Long, val sunX: Float, val houseX: Float)
-
-private val Scenes = listOf(
-    Scene(0xFFF2C14E, 0xFF5B3FA8, 0xFF2B1F5C, 0xFFFFF4DC, 112f, 34f),
-    Scene(0xFF7FD1C4, 0xFF14606B, 0xFF0C3A42, 0xFFFFF4DC, 44f, 96f),
-    Scene(0xFFE0864A, 0xFF8A2D3B, 0xFF431420, 0xFFFFE3B0, 82f, 30f),
-)
-
-/** The drawn stand-in for a demo photo attachment. */
-@Composable
-fun DemoPicture(index: Int, description: String, modifier: Modifier = Modifier) {
-    val scene = Scenes[Math.floorMod(index, Scenes.size)]
-    val hill = PathParser().parsePathString("M0 74C30 52 62 58 90 70s48 8 70-6v56H0z").toPath()
-    val near = PathParser().parsePathString("M0 98c40-14 90-10 160 2v20H0z").toPath()
-    val house = PathParser().parsePathString("M${scene.houseX} 94v-18l16-13 16 13v18z").toPath()
-    Canvas(modifier.clip(RoundedCornerShape(16.dp)).semantics { contentDescription = description }) {
-        drawRect(Color(scene.sky))
-        // A 160 x 120 picture, scaled to cover.
-        val k = maxOf(size.width / 160f, size.height / 120f)
-        translate((size.width - 160f * k) / 2, (size.height - 120f * k) / 2) {
-            scale(k, k, pivot = Offset.Zero) {
-                drawCircle(Color(scene.sun), radius = 15f, center = Offset(scene.sunX, 42f))
-                drawPath(hill, Color(scene.hill))
-                drawPath(near, Color(scene.near))
-                drawPath(house, Color(scene.sun).copy(alpha = 0.9f))
             }
         }
     }

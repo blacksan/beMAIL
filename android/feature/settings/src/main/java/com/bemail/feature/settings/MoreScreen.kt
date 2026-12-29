@@ -32,7 +32,6 @@ import com.bemail.core.designsystem.component.PillIconButton
 import com.bemail.core.designsystem.component.PillTopBar
 import com.bemail.core.designsystem.component.RowDivider
 import com.bemail.core.designsystem.component.SectionLabel
-import com.bemail.core.designsystem.component.Tag
 import com.bemail.core.designsystem.component.TintedIcon
 import com.bemail.core.designsystem.icon.BeIcons
 import com.bemail.core.designsystem.icon.LineIcons
@@ -57,10 +56,6 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
     fun setCheckMinutes(minutes: Int) {
         viewModelScope.launch { repository.setCheckMinutes(minutes) }
     }
-
-    fun leaveDemo() {
-        viewModelScope.launch { repository.setDemo(false) }
-    }
 }
 
 private val CHECKS = listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 60 to "1 hour")
@@ -70,7 +65,6 @@ private val CHECKS = listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 60 to "1
 fun MoreScreen(
     viewModel: SettingsViewModel,
     version: String,
-    demo: Boolean,
     onPrivacy: () -> Unit,
     onLicences: () -> Unit,
     onNotifications: () -> Unit,
@@ -118,32 +112,30 @@ fun MoreScreen(
                     }
                 }
             }
-            if (!demo) {
-                item(key = "mail") {
-                    SectionLabel("New mail")
-                    AppCard(Modifier.padding(horizontal = 16.dp)) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text("Check in the background", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-                            Text(
-                                "Android decides the exact time, and may wait longer to save battery. While beMAIL is open, " +
-                                    "mail arrives as it comes.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CHECKS.forEach { (minutes, label) ->
-                                    PillChip(label, settings.checkMinutes == minutes, { viewModel.setCheckMinutes(minutes) })
-                                }
+            item(key = "mail") {
+                SectionLabel("New mail")
+                AppCard(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("Check in the background", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                        Text(
+                            "Android decides the exact time, and may wait longer to save battery. While beMAIL is open, " +
+                                "mail arrives as it comes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CHECKS.forEach { (minutes, label) ->
+                                PillChip(label, settings.checkMinutes == minutes, { viewModel.setCheckMinutes(minutes) })
                             }
                         }
-                        RowDivider()
-                        CardRow(
-                            title = "Notifications",
-                            subtitle = "One category for each account",
-                            onClick = onNotifications,
-                            leading = { TintedIcon(BeIcons.Inbox, scheme.primary) },
-                        )
                     }
+                    RowDivider()
+                    CardRow(
+                        title = "Notifications",
+                        subtitle = "One category for each account",
+                        onClick = onNotifications,
+                        leading = { TintedIcon(BeIcons.Inbox, scheme.primary) },
+                    )
                 }
             }
             item {
@@ -151,23 +143,9 @@ fun MoreScreen(
                 AppCard(Modifier.padding(horizontal = 16.dp)) {
                     CardRow(
                         title = "beMAIL $version",
-                        subtitle = if (demo) "Showing example mail" else "Mail goes only between this phone and your servers",
+                        subtitle = "Mail goes only between this phone and your servers",
                         leading = { TintedIcon(BeIcons.About, scheme.primary) },
-                        trailing = if (demo) {
-                            { Tag("Demo mail", scheme.secondary) }
-                        } else {
-                            null
-                        },
                     )
-                    if (demo) {
-                        RowDivider()
-                        CardRow(
-                            title = "Leave demo mail",
-                            subtitle = "Back to the start, to add your own account",
-                            onClick = viewModel::leaveDemo,
-                            leading = { TintedIcon(BeIcons.Accounts, scheme.primary) },
-                        )
-                    }
                     RowDivider()
                     CardRow(
                         title = "Privacy",

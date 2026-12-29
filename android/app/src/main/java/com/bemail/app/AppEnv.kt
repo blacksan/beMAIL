@@ -11,7 +11,7 @@ import com.bemail.feature.message.HtmlRenderer
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 
-/** What the screens are built from: real mail over the engine, or demo mail. */
+/** What the screens are built from: real mail over the engine. */
 class AppEnv(
     val mail: MailRepository,
     val drafts: DraftRepository,
@@ -20,8 +20,7 @@ class AppEnv(
     val messenger: Messenger,
     val scope: CoroutineScope,
     val staging: AttachmentStaging,
-    /** Null in demo mail, which has no real accounts. */
-    val accounts: AccountManager? = null,
-    val attachments: AttachmentHandler? = null,
-    val renderer: HtmlRenderer? = null,
+    val accounts: AccountManager,
+    val attachments: AttachmentHandler?,
+    val renderer: HtmlRenderer?,
 )

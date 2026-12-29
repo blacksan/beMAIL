@@ -70,7 +70,6 @@ fun InboxScreen(
     onCompose: () -> Unit,
     selectedId: String? = null,
     onEditAccount: (String) -> Unit = {},
-    onLeaveDemo: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -95,7 +94,6 @@ fun InboxScreen(
         ) { padding ->
             val empty = if (state.query.isBlank() && state.filter == FILTER_ALL) "New mail appears here." else "No messages match."
             MailLazyList(viewModel, state, listState, padding, selectedId, onOpenMessage, "Nothing here", empty) {
-                if (onLeaveDemo != null) item(key = "demo") { DemoBanner(onLeaveDemo) }
                 items(state.notices, key = { "notice-${it.accountId}" }) { notice ->
                     NoticeCard(notice) { onEditAccount(notice.accountId) }
                 }
@@ -105,18 +103,6 @@ fun InboxScreen(
             }
         }
         ScreenFab("Compose", BeIcons.Compose, onCompose)
-    }
-}
-
-@Composable
-private fun DemoBanner(onLeave: () -> Unit) {
-    AppCard(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-        CardRow(
-            title = "Demo mail",
-            subtitle = "Nothing here is real. Tap to leave and add your own account.",
-            onClick = onLeave,
-            leading = { TintedIcon(BeIcons.About, MaterialTheme.colorScheme.secondary) },
-        )
     }
 }
 

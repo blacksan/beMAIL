@@ -1,6 +1,6 @@
 package com.bemail.core.engine
 
-import com.bemail.core.data.InMemoryDraftRepository
+import com.bemail.core.testing.InMemoryDraftRepository
 import com.bemail.core.engine.ffi.AccountKind as FfiAccountKind
 import com.bemail.core.engine.ffi.ComposeKind
 import com.bemail.core.engine.ffi.Draft as FfiDraft

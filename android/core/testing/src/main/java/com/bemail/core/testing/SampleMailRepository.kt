@@ -1,5 +1,11 @@
-package com.bemail.core.data
+package com.bemail.core.testing
 
+import com.bemail.core.data.DraftRepository
+import com.bemail.core.data.MailRepository
+import com.bemail.core.data.MoveUndo
+import com.bemail.core.data.Queued
+import com.bemail.core.data.SEND_UNDO_MILLIS
+import com.bemail.core.data.SendTicket
 import com.bemail.core.model.Account
 import com.bemail.core.model.AccountStatus
 import com.bemail.core.model.Address
@@ -30,22 +36,20 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** In-memory demo mail. Nothing touches a network, and changes last until the process ends. */
-class DemoMailRepository(
+/** In-memory mail for tests. */
+class SampleMailRepository(
     private val clock: Clock,
     private val scope: CoroutineScope,
     private val drafts: DraftRepository,
 ) : MailRepository {
-    private val messages = MutableStateFlow(DemoData.messages(clock.instant()).associateBy { it.id })
+    private val messages = MutableStateFlow(SampleMail.messages(clock.instant()).associateBy { it.id })
     private val pending = ConcurrentHashMap<Long, Pair<String, Job>>()
     private val tickets = AtomicLong()
     private val revisions = AtomicLong()
 
-    override val isDemo get() = true
-
     override fun observeAccounts(): Flow<List<Account>> = messages.map { all ->
         val inboxes = inboxes()
-        DemoData.accounts.map { account ->
+        SampleMail.accounts.map { account ->
             account.copy(
                 unread = all.values.count { it.summary.accountId == account.id && it.summary.unread && it.summary.folderId in inboxes },
                 status = AccountStatus.UpToDate(clock.instant()),
@@ -53,9 +57,9 @@ class DemoMailRepository(
         }
     }.distinctUntilChanged()
 
-    override fun observeFolders(): Flow<List<Folder>> = flowOf(DemoData.folders)
+    override fun observeFolders(): Flow<List<Folder>> = flowOf(SampleMail.folders)
 
-    private fun inboxes() = DemoData.folders.filter { it.role == FolderRole.INBOX }.map { it.id }.toSet()
+    private fun inboxes() = SampleMail.folders.filter { it.role == FolderRole.INBOX }.map { it.id }.toSet()
 
     private fun matching(all: Collection<MailMessage>, query: MailQuery): List<MessageSummary> {
         val inboxes = inboxes()
@@ -101,7 +105,7 @@ class DemoMailRepository(
 
     override suspend fun refresh(): String {
         delay(700)
-        return "Demo mail: there is no server to check"
+        return "There is no server to check"
     }
 
     override suspend fun setRead(id: String, read: Boolean) = edit(id) { it.copy(unread = !read) }
@@ -115,7 +119,7 @@ class DemoMailRepository(
 
     override suspend fun move(id: String, role: FolderRole): MoveUndo? {
         val m = messages.value[id] ?: return null
-        val target = DemoData.folders.firstOrNull { it.accountId == m.summary.accountId && it.role == role } ?: return null
+        val target = SampleMail.folders.firstOrNull { it.accountId == m.summary.accountId && it.role == role } ?: return null
         return moveToFolder(id, target.id)
     }
 
@@ -152,17 +156,17 @@ class DemoMailRepository(
     override fun observeOutbox(): Flow<List<Queued>> = flowOf(emptyList())
 
     override suspend fun saveAttachment(messageId: String, attachmentId: String, to: File): Unit =
-        throw MailFailure(FailureKind.UNSUPPORTED, "Demo attachment: there is no file to save")
+        throw MailFailure(FailureKind.UNSUPPORTED, "There is no file to save")
 
     private fun deliver(draft: Draft) {
-        val account = DemoData.accounts.first { it.id == draft.accountId }
+        val account = SampleMail.accounts.first { it.id == draft.accountId }
         val id = "sent-${clock.millis()}-${draft.id}"
         val preview = draft.body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
         val message = MailMessage(
             summary = MessageSummary(
                 id = id,
                 accountId = account.id,
-                folderId = DemoData.folderId(account.id, FolderRole.SENT),
+                folderId = SampleMail.folderId(account.id, FolderRole.SENT),
                 conversationId = id,
                 from = Address("You", account.email),
                 subject = draft.subject.ifBlank { "(no subject)" },

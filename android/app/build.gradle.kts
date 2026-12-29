@@ -107,6 +107,7 @@ dependencies {
 
     debugImplementation(libs.compose.ui.test.manifest)
 
+    testImplementation(project(":core:testing"))
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)

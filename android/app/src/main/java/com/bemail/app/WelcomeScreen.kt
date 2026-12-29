@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +26,7 @@ import com.bemail.core.designsystem.icon.BeIcons
 
 /** The first start, with no account yet. */
 @Composable
-fun WelcomeScreen(onAddAccount: () -> Unit, onDemo: () -> Unit) {
+fun WelcomeScreen(onAddAccount: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
@@ -49,6 +48,5 @@ fun WelcomeScreen(onAddAccount: () -> Unit, onDemo: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         PillButton("Add account", onAddAccount, Modifier.fillMaxWidth(), icon = BeIcons.Add)
-        TextButton(onClick = onDemo) { Text("Look around with demo mail") }
     }
 }

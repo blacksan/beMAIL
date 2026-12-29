@@ -131,7 +131,6 @@ private fun Pages(
     secureForms: Boolean,
 ) {
     val backStack = rememberNavBackStack(*initial.toTypedArray())
-    val mode = if (env.mail.isDemo) "demo" else "real"
     val snackbars = remember { SnackbarHostState() }
     /** The tab the bar's selection moves from. */
     var previousTab by rememberSaveable { mutableIntStateOf(tabOf(initial)) }
@@ -155,10 +154,6 @@ private fun Pages(
 
     fun leaveAddFlow() {
         while (backStack.size > 1 && addFlow(backStack.lastOrNull())) back()
-    }
-
-    fun setDemo(on: Boolean) {
-        env.scope.launch { env.settings.setDemo(on) }
     }
 
     if (!welcome) {
@@ -217,37 +212,32 @@ private fun Pages(
                         predictivePopTransitionSpec = swipePageAway(),
                         entryProvider = entryProvider {
                             entry<WelcomeKey> {
-                                WelcomeScreen(onAddAccount = { push(AddProviderKey) }, onDemo = { setDemo(true) })
+                                WelcomeScreen(onAddAccount = { push(AddProviderKey) })
                             }
                             entry<InboxKey> {
                                 withBar(0) {
-                                    ListAndDetail(env, mode, twoPane, ::push) { selected, open ->
+                                    ListAndDetail(env, twoPane, ::push) { selected, open ->
                                         InboxScreen(
-                                            viewModel = listViewModel(env, mode, MailboxQuery.AllInboxes),
+                                            viewModel = listViewModel(env, MailboxQuery.AllInboxes),
                                             onOpenMessage = open,
                                             onCompose = { push(ComposeKey(ComposeMode.NEW)) },
                                             selectedId = selected,
                                             onEditAccount = { push(AddAccountKey(AccountKind.IMAP, accountId = it)) },
-                                            onLeaveDemo = if (env.mail.isDemo) {
-                                                { setDemo(false) }
-                                            } else {
-                                                null
-                                            },
                                         )
                                     }
                                 }
                             }
                             entry<StarredKey> {
                                 withBar(1) {
-                                    ListAndDetail(env, mode, twoPane, ::push) { selected, open ->
-                                        StarredScreen(listViewModel(env, mode, MailboxQuery.Starred), open, selected)
+                                    ListAndDetail(env, twoPane, ::push) { selected, open ->
+                                        StarredScreen(listViewModel(env, MailboxQuery.Starred), open, selected)
                                     }
                                 }
                             }
                             entry<FoldersKey> {
                                 withBar(2) {
                                     FoldersScreen(
-                                        viewModel = viewModel(key = "$mode-folders") {
+                                        viewModel = viewModel(key = "folders") {
                                             FoldersViewModel(env.mail, env.drafts, env.messenger, env.scope)
                                         },
                                         onOpenFolder = { push(FolderKey(it.id, it.name)) },
@@ -257,17 +247,17 @@ private fun Pages(
                             }
                             entry<FolderKey> { key ->
                                 FolderScreen(
-                                    viewModel = listViewModel(env, mode, MailboxQuery.InFolder(key.folderId)),
+                                    viewModel = listViewModel(env, MailboxQuery.InFolder(key.folderId)),
                                     title = key.title,
                                     onBack = ::back,
                                     onOpenMessage = { push(MessageKey(it)) },
                                 )
                             }
-                            entry<MessageKey> { key -> Message(env, mode, key.id, ::back, ::push) }
+                            entry<MessageKey> { key -> Message(env, key.id, ::back, ::push) }
                             entry<ComposeKey> { key ->
                                 val args = ComposeArgs(key.mode, key.messageId, key.draftId)
                                 ComposeScreen(
-                                    viewModel = viewModel(key = "$mode-compose-${args.id}") {
+                                    viewModel = viewModel(key = "compose-${args.id}") {
                                         ComposeViewModel(
                                             args, env.mail, env.drafts, env.staging, env.messenger,
                                             env.clock, env.scope,
@@ -281,21 +271,14 @@ private fun Pages(
                             entry<AccountsKey> {
                                 withBar(3) {
                                     AccountsScreen(
-                                        viewModel = viewModel(key = "$mode-accounts") {
+                                        viewModel = viewModel(key = "accounts") {
                                             AccountsViewModel(env.mail, env.clock, env.accounts)
                                         },
                                         onCheckMail = {
                                             env.scope.launch { env.messenger.show(env.mail.refresh() ?: "Mail checked") }
                                         },
-                                        onOpenAccount = {
-                                            if (env.accounts == null) {
-                                                selectTab(tabKeys.indexOf(FoldersKey))
-                                            } else {
-                                                push(AddAccountKey(it.kind, accountId = it.id))
-                                            }
-                                        },
-                                        // Demo mail cannot hold an account: adding one starts from the welcome screen.
-                                        onAddAccount = { if (env.accounts == null) setDemo(false) else push(AddProviderKey) },
+                                        onOpenAccount = { push(AddAccountKey(it.kind, accountId = it.id)) },
+                                        onAddAccount = { push(AddProviderKey) },
                                     )
                                 }
                             }
@@ -306,30 +289,24 @@ private fun Pages(
                                 SignInScreen(key.kind, ::back) { push(AddAccountKey(AccountKind.IMAP, gmail = true)) }
                             }
                             entry<AddAccountKey> { key ->
-                                val manager = env.accounts
-                                if (manager == null) {
-                                    LaunchedEffect(Unit) { back() }
-                                } else {
-                                    AddAccountScreen(
-                                        viewModel = viewModel(key = "$mode-form-$key") {
-                                            AccountFormViewModel(
-                                                manager, env.mail, env.messenger, env.scope, key.accountId,
-                                                if (key.gmail) AccountForm.gmail() else AccountForm().withProtocol(key.kind),
-                                            )
-                                        },
-                                        onBack = ::back,
-                                        onDone = ::leaveAddFlow,
-                                        onOpenFolders = { selectTab(tabKeys.indexOf(FoldersKey)) },
-                                        secure = secureForms,
-                                    )
-                                }
+                                AddAccountScreen(
+                                    viewModel = viewModel(key = "form-$key") {
+                                        AccountFormViewModel(
+                                            env.accounts, env.mail, env.messenger, env.scope, key.accountId,
+                                            if (key.gmail) AccountForm.gmail() else AccountForm().withProtocol(key.kind),
+                                        )
+                                    },
+                                    onBack = ::back,
+                                    onDone = ::leaveAddFlow,
+                                    onOpenFolders = { selectTab(tabKeys.indexOf(FoldersKey)) },
+                                    secure = secureForms,
+                                )
                             }
                             entry<MoreKey> {
                                 withBar(4) {
                                     MoreScreen(
-                                        viewModel = viewModel(key = "$mode-settings") { SettingsViewModel(env.settings) },
+                                        viewModel = viewModel(key = "settings") { SettingsViewModel(env.settings) },
                                         version = BuildConfig.VERSION_NAME,
-                                        demo = env.mail.isDemo,
                                         onPrivacy = { push(PrivacyKey) },
                                         onLicences = { push(LicencesKey) },
                                         onNotifications = onNotificationSettings,
@@ -350,20 +327,19 @@ private fun Pages(
 }
 
 @Composable
-private fun listViewModel(env: AppEnv, mode: String, query: MailboxQuery): MailListViewModel =
-    viewModel(key = "$mode-list-$query") { MailListViewModel(query, env.mail, env.clock, env.messenger, env.scope) }
+private fun listViewModel(env: AppEnv, query: MailboxQuery): MailListViewModel =
+    viewModel(key = "list-$query") { MailListViewModel(query, env.mail, env.clock, env.messenger, env.scope) }
 
 @Composable
 private fun Message(
     env: AppEnv,
-    mode: String,
     id: String,
     onBack: () -> Unit,
     push: (NavKey) -> Unit,
     onOpen: (String) -> Unit = { push(MessageKey(it)) },
 ) {
     MessageScreen(
-        viewModel = viewModel(key = "$mode-message-$id") {
+        viewModel = viewModel(key = "message-$id") {
             MessageViewModel(id, env.mail, env.clock, env.messenger, env.scope, env.renderer, env.attachments)
         },
         onBack = onBack,
@@ -371,7 +347,6 @@ private fun Message(
         onReplyAll = { push(ComposeKey(ComposeMode.REPLY_ALL, it)) },
         onForward = { push(ComposeKey(ComposeMode.FORWARD, it)) },
         onOpenMessage = onOpen,
-        demo = env.mail.isDemo,
     )
 }
 
@@ -379,7 +354,6 @@ private fun Message(
 @Composable
 private fun ListAndDetail(
     env: AppEnv,
-    mode: String,
     twoPane: Boolean,
     push: (NavKey) -> Unit,
     list: @Composable (selected: String?, open: (String) -> Unit) -> Unit,
@@ -399,7 +373,7 @@ private fun ListAndDetail(
             } else {
                 CompositionLocalProvider(LocalBottomBarSpace provides 0.dp) {
                     key(id) {
-                        Message(env, mode, id, { selected = null }, push) { selected = it }
+                        Message(env, id, { selected = null }, push) { selected = it }
                     }
                 }
             }

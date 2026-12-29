@@ -1,8 +1,9 @@
 package com.bemail.feature.accounts
 
 import com.bemail.core.data.AccountManager
-import com.bemail.core.data.DemoMailRepository
-import com.bemail.core.data.InMemoryDraftRepository
+import com.bemail.core.model.Security
+import com.bemail.core.testing.SampleMailRepository
+import com.bemail.core.testing.InMemoryDraftRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.model.AccountKind
 import com.bemail.core.model.AccountSetup
@@ -97,7 +98,7 @@ class AccountFormViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun TestScope.viewModel(manager: Manager, id: String? = null) = AccountFormViewModel(
-        manager, DemoMailRepository(clock, backgroundScope, InMemoryDraftRepository()), Messenger(), this, id,
+        manager, SampleMailRepository(clock, backgroundScope, InMemoryDraftRepository()), Messenger(), this, id,
     )
 
     @Test
@@ -147,6 +148,13 @@ class AccountFormViewModelTest {
         vm.edit { it.withEmail("a@example.org") }
         vm.discover()
         assertEquals("in.example.net", vm.state.value.form.incomingHost)
+    }
+
+    @Test
+    fun theUsualOutgoingPortsChooseTheirEncryption() {
+        assertEquals(Security.STARTTLS, AccountForm().withOutgoingPort("587").outgoingSecurity)
+        assertEquals(Security.TLS, AccountForm().withOutgoingPort("587").withOutgoingPort("465").outgoingSecurity)
+        assertEquals(Security.TLS, AccountForm().withOutgoingPort("2525").outgoingSecurity)
     }
 
     @Test

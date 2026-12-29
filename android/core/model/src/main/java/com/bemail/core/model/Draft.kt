@@ -12,7 +12,7 @@ data class StyleSpan(val start: Int, val end: Int, val style: TextStyleKind)
 @Serializable
 data class Quote(val author: String, val time: String, val text: String)
 
-/** [uri] is a file in the app's own storage, or in demo mail any reference. */
+/** [uri] is a file in the app's own storage. */
 @Serializable
 data class DraftAttachment(val name: String, val sizeBytes: Long, val uri: String)
 
@@ -51,8 +51,6 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 data class Settings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val wallpaperColors: Boolean = false,
-    /** Looking around with example mail; only possible without accounts. */
-    val demo: Boolean = false,
     /** Minutes between checks in the background; 0 for never. */
     val checkMinutes: Int = 15,
 )

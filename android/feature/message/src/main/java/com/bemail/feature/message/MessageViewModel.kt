@@ -234,8 +234,8 @@ class MessageViewModel(
 
     private fun withAttachment(attachment: Attachment, work: suspend (AttachmentHandler) -> Unit) {
         val handler = attachments
-        if (handler == null || repository.isDemo) {
-            messenger.show("Demo attachment: there is no file")
+        if (handler == null) {
+            messenger.show("Attachments cannot be opened here")
             return
         }
         if (content.value.busy != null) return

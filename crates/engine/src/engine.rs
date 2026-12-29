@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use crate::api::*;
 use crate::auth::Credentials;
 use crate::imap::{Client, sync as imap_sync};
-use crate::net::Network;
+use crate::net::{self, Network};
 use crate::store::{OpKind, Outgoing, Store, io_error, now};
 use crate::{compose, discover, mime, pop3, sender, smtp};
 
@@ -416,6 +416,7 @@ impl Inner {
             };
             let mut connected = false;
             let asked = signal.asked.load(Ordering::SeqCst);
+            let began = Instant::now();
             let result = if settings.kind == AccountKind::Pop3 {
                 signal.wake.store(false, Ordering::SeqCst);
                 signal.full.store(false, Ordering::SeqCst);
@@ -452,6 +453,17 @@ impl Inner {
                         signal.wake.store(false, Ordering::SeqCst);
                         signal.wait(Duration::from_secs(3600));
                     }
+                }
+                // A working session the device cut off, as when it changes network: connect
+                // again without calling the account offline. Not for one that ends at once,
+                // which would go round in circles.
+                Err(e)
+                    if connected
+                        && net::interrupted(&e)
+                        && began.elapsed() > Duration::from_secs(30)
+                        && self.watching.load(Ordering::SeqCst) =>
+                {
+                    signal.wait(Duration::from_secs(1));
                 }
                 Err(_) => {
                     let since = *offline_since.get_or_insert_with(now);
@@ -658,20 +670,23 @@ impl Engine {
         let creds = Credentials::password(&settings.username, secret)?;
         let cancel = inner.stop.clone();
         step(AddStep::Incoming);
-        if settings.kind == AccountKind::Pop3 {
-            pop3::check(&inner.network, &settings.incoming, cancel.clone(), &creds)?;
-        } else {
+        net::persist(&inner.stop, || {
+            if settings.kind == AccountKind::Pop3 {
+                return pop3::check(&inner.network, &settings.incoming, cancel.clone(), &creds);
+            }
             Client::connect(
                 &inner.network,
                 &settings.incoming,
                 cancel.clone(),
                 &creds,
                 inner.store.dir.join("tmp"),
-            )?
-            .logout();
-        }
+            )
+            .map(|mut client| client.logout())
+        })?;
         step(AddStep::Outgoing);
-        smtp::check(&inner.network, &settings.outgoing, cancel, &creds)
+        net::persist(&inner.stop, || {
+            smtp::check(&inner.network, &settings.outgoing, cancel.clone(), &creds)
+        })
     }
 
     fn changed(&self, accounts: Vec<AccountId>) {
@@ -708,6 +723,10 @@ impl Engine {
 
     /// Downloads the body of a message that so far only has headers.
     fn fetch_now(&self, id: MessageId) -> Result<()> {
+        net::persist(&self.inner.stop, || self.fetch_once(id))
+    }
+
+    fn fetch_once(&self, id: MessageId) -> Result<()> {
         let inner = &self.inner;
         let location = inner.store.location(id)?;
         if location.raw.is_some() {

@@ -21,10 +21,9 @@ import androidx.compose.ui.unit.Density
 import androidx.navigation3.runtime.NavKey
 import com.bemail.core.data.AccountManager
 import com.bemail.core.data.AttachmentStaging
-import com.bemail.core.data.DemoMailRepository
-import com.bemail.core.data.InMemoryDraftRepository
-import com.bemail.core.data.InMemorySettingsRepository
-import com.bemail.core.data.MailRepository
+import com.bemail.core.testing.SampleMailRepository
+import com.bemail.core.testing.InMemoryDraftRepository
+import com.bemail.core.testing.InMemorySettingsRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.AccountKind
@@ -34,6 +33,7 @@ import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.Draft
 import com.bemail.core.model.DraftAttachment
 import com.bemail.core.model.Quote
+import com.bemail.feature.message.RenderedMail
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.time.Clock
@@ -79,17 +79,10 @@ class ScreenTest {
             )
         }
         return AppEnv(
-            DemoMailRepository(clock, scope, drafts), drafts, InMemorySettingsRepository(), clock, Messenger(), scope, NoFiles,
+            SampleMailRepository(clock, scope, drafts), drafts, InMemorySettingsRepository(), clock, Messenger(), scope, NoFiles, NoAccounts,
+            attachments = null,
+            renderer = { html, _ -> RenderedMail(html, false) },
         )
-    }
-
-    /** As the app is with real accounts, as far as the account screens can tell. */
-    private fun realEnv(): AppEnv {
-        val demo = env()
-        val repository = object : MailRepository by demo.mail {
-            override val isDemo = false
-        }
-        return AppEnv(repository, demo.drafts, demo.settings, demo.clock, demo.messenger, demo.scope, NoFiles, NoAccounts)
     }
 
     private fun show(
@@ -193,22 +186,21 @@ class ScreenTest {
 
     @Test
     fun addAccount() {
-        show(InboxKey, AddAccountKey(AccountKind.IMAP), env = realEnv())
+        show(InboxKey, AddAccountKey(AccountKind.IMAP))
         compose.onNodeWithContentDescription("Email address").performTextInput("hello@example.org")
         picture("add_account_dark")
     }
 
     @Test
     fun welcome() {
-        show(InboxKey, env = realEnv(), welcome = true)
+        show(InboxKey, welcome = true)
         compose.onNodeWithText("Add account").assertIsDisplayed()
-        compose.onNodeWithText("Look around with demo mail").assertIsDisplayed()
         picture("welcome_dark")
     }
 
     @Test
     fun gmailAppPassword() {
-        show(InboxKey, SignInKey(AccountKind.GMAIL), env = realEnv())
+        show(InboxKey, SignInKey(AccountKind.GMAIL))
         compose.onNodeWithText("Use an app password").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("imap.gmail.com").assertIsDisplayed()
@@ -217,7 +209,7 @@ class ScreenTest {
 
     @Test
     fun outlook() {
-        show(InboxKey, SignInKey(AccountKind.OUTLOOK), env = realEnv())
+        show(InboxKey, SignInKey(AccountKind.OUTLOOK))
         picture("outlook_dark")
     }
 

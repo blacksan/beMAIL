@@ -1,7 +1,7 @@
 package com.bemail.feature.inbox
 
-import com.bemail.core.data.DemoMailRepository
-import com.bemail.core.data.InMemoryDraftRepository
+import com.bemail.core.testing.SampleMailRepository
+import com.bemail.core.testing.InMemoryDraftRepository
 import com.bemail.core.data.MailRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.component.fittingChips
@@ -30,7 +30,7 @@ import org.junit.Before
 import org.junit.Test
 
 /** A large mailbox that records which rows were asked for. */
-private class Large(private val demo: MailRepository) : MailRepository by demo {
+private class Large(private val sample: MailRepository) : MailRepository by sample {
     val asked = mutableListOf<List<String>>()
 
     override fun observeList(query: MailQuery, todayFrom: Instant): Flow<MailList> =
@@ -53,9 +53,9 @@ class MailListViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.demo() = DemoMailRepository(clock, backgroundScope, InMemoryDraftRepository())
+    private fun TestScope.sample() = SampleMailRepository(clock, backgroundScope, InMemoryDraftRepository())
 
-    private fun TestScope.viewModel(repository: MailRepository = demo()): MailListViewModel {
+    private fun TestScope.viewModel(repository: MailRepository = sample()): MailListViewModel {
         val vm = MailListViewModel(MailboxQuery.AllInboxes, repository, clock, Messenger(), backgroundScope)
         backgroundScope.launch { vm.state.collect() }
         return vm
@@ -92,7 +92,7 @@ class MailListViewModelTest {
 
     @Test
     fun onlyTheRowsNearTheScreenAreRead() = runTest(dispatcher) {
-        val repository = Large(demo())
+        val repository = Large(sample())
         val vm = viewModel(repository)
         assertEquals(100_000, vm.state.value.ids.size)
         vm.onVisible(5_000, 5_012)

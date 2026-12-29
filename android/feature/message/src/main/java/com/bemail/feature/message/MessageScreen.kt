@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,7 +55,6 @@ import com.bemail.core.designsystem.icon.BeIcons
 import com.bemail.core.designsystem.icon.LineIcons
 import com.bemail.core.model.Attachment
 import com.bemail.core.ui.Avatar
-import com.bemail.core.ui.DemoPicture
 import com.bemail.core.ui.MessageRow
 import com.bemail.core.ui.fileSize
 
@@ -69,8 +67,6 @@ fun MessageScreen(
     onReplyAll: (String) -> Unit,
     onForward: (String) -> Unit,
     onOpenMessage: (String) -> Unit,
-    /** Demo mail draws stand-ins for its pictures. */
-    demo: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -105,9 +101,9 @@ fun MessageScreen(
                     AppCard(Modifier.padding(horizontal = 16.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Header(state, viewModel::toggleStar)
-                            val html = message.bodyHtml
+                            val html = state.html
                             if (html != null) {
-                                if (state.html?.blockedRemote == true && !state.showPictures) {
+                                if (html.blockedRemote && !state.showPictures) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             "Pictures from the internet are not loaded",
@@ -118,7 +114,7 @@ fun MessageScreen(
                                         TextButton(onClick = viewModel::showPictures) { Text("Show") }
                                     }
                                 }
-                                HtmlBody(html, rendered = state.html, allowRemote = state.showPictures)
+                                HtmlBody(html, allowRemote = state.showPictures)
                             } else {
                                 SelectionContainer {
                                     Text(message.bodyText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -132,7 +128,6 @@ fun MessageScreen(
                         Attachments(
                             message.attachments,
                             busy = state.busy,
-                            demo = demo,
                             onOpen = viewModel::open,
                             onSave = { saving = it.id; save.launch(it.name to it.mimeType) },
                         )
@@ -269,7 +264,6 @@ private fun Header(state: MessageState, onStar: () -> Unit) {
 private fun Attachments(
     attachments: List<Attachment>,
     busy: String?,
-    demo: Boolean,
     onOpen: (Attachment) -> Unit,
     onSave: (Attachment) -> Unit,
 ) {
@@ -278,20 +272,7 @@ private fun Attachments(
     SectionLabel("${attachments.size} $noun · $total")
     AppCard(Modifier.padding(horizontal = 16.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val images = if (demo) attachments.filter { it.isImage } else emptyList()
-            images.chunked(3).forEachIndexed { rowIndex, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEachIndexed { i, image ->
-                        DemoPicture(
-                            rowIndex * 3 + i,
-                            image.name,
-                            Modifier.weight(1f).aspectRatio(1.1f).clickable(onClickLabel = "Open") { onOpen(image) },
-                        )
-                    }
-                    repeat(3 - row.size) { Box(Modifier.weight(1f)) }
-                }
-            }
-            attachments.filterNot { it in images }.forEach { file ->
+            attachments.forEach { file ->
                 Row(
                     Modifier.clickable(onClickLabel = "Open") { onOpen(file) },
                     verticalAlignment = Alignment.CenterVertically,

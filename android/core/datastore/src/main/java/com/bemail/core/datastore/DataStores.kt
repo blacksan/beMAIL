@@ -23,7 +23,6 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore("settings")
-private val Context.draftStore: DataStore<Preferences> by preferencesDataStore("drafts")
 private val Context.engineDraftStore: DataStore<Preferences> by preferencesDataStore("engine_drafts")
 
 private fun DataStore<Preferences>.safeData(): Flow<Preferences> =
@@ -33,14 +32,12 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
     private val store = context.applicationContext.settingsStore
     private val theme = stringPreferencesKey("theme")
     private val wallpaper = booleanPreferencesKey("wallpaper_colors")
-    private val demo = booleanPreferencesKey("demo")
     private val minutes = intPreferencesKey("check_minutes")
 
     override val settings: Flow<Settings> = store.safeData().map { p ->
         Settings(
             themeMode = ThemeMode.entries.firstOrNull { it.name == p[theme] } ?: ThemeMode.SYSTEM,
             wallpaperColors = p[wallpaper] ?: false,
-            demo = p[demo] ?: false,
             checkMinutes = p[minutes] ?: 15,
         )
     }
@@ -53,19 +50,14 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         store.edit { it[wallpaper] = enabled }
     }
 
-    override suspend fun setDemo(enabled: Boolean) {
-        store.edit { it[demo] = enabled }
-    }
-
     override suspend fun setCheckMinutes(minutes: Int) {
         store.edit { it[this.minutes] = minutes }
     }
 }
 
 /** Drafts survive the process. They hold what the user typed, and backup is off for the whole app. */
-class DataStoreDraftRepository(context: Context, engine: Boolean = false) : DraftRepository {
-    /** Real mail and demo mail keep their drafts apart. */
-    private val store = context.applicationContext.let { if (engine) it.engineDraftStore else it.draftStore }
+class DataStoreDraftRepository(context: Context) : DraftRepository {
+    private val store = context.applicationContext.engineDraftStore
     private val key = stringPreferencesKey("drafts")
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(Draft.serializer())

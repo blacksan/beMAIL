@@ -39,7 +39,7 @@ class BeMailApplication : Application() {
         )
 
         scope.launch {
-            container.settings.settings.map { if (it.demo) 0 else it.checkMinutes }.distinctUntilChanged()
+            container.settings.settings.map { it.checkMinutes }.distinctUntilChanged()
                 .collect { Work.periodic(this@BeMailApplication, it) }
         }
 
@@ -67,7 +67,7 @@ class BeMailApplication : Application() {
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { openedAttachments(this@BeMailApplication).deleteRecursively() }
         withEngine {
             container.engineDrafts.prune()
-            val kept = container.engineDrafts.observeDrafts().first() + container.demo.drafts.observeDrafts().first()
+            val kept = container.engineDrafts.observeDrafts().first()
             container.staging.clean(kept.flatMap { it.attachments }.map { it.uri }.toSet())
         }
     }

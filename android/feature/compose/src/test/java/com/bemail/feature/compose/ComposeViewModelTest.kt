@@ -1,8 +1,8 @@
 package com.bemail.feature.compose
 
 import com.bemail.core.data.AttachmentStaging
-import com.bemail.core.data.DemoMailRepository
-import com.bemail.core.data.InMemoryDraftRepository
+import com.bemail.core.testing.SampleMailRepository
+import com.bemail.core.testing.InMemoryDraftRepository
 import com.bemail.core.data.MailRepository
 import com.bemail.core.data.SendTicket
 import com.bemail.core.designsystem.component.Messenger
@@ -58,13 +58,12 @@ class ComposeViewModelTest {
 
     private fun TestScope.viewModel(
         args: ComposeArgs,
-        repository: MailRepository = DemoMailRepository(clock, this, drafts),
+        repository: MailRepository = SampleMailRepository(clock, this, drafts),
     ) = ComposeViewModel(args, repository, drafts, staging, Messenger(), clock, this)
 
-    /** Real mail as far as the screen is concerned, with an outbox that records or refuses. */
-    private class Outbox(demo: MailRepository, var refuse: String? = null) : MailRepository by demo {
+    /** An outbox that records or refuses. */
+    private class Outbox(mail: MailRepository, var refuse: String? = null) : MailRepository by mail {
         val queued = mutableListOf<Draft>()
-        override val isDemo = false
 
         override suspend fun queueSend(draft: Draft): SendTicket {
             refuse?.let { throw MailFailure(FailureKind.STORAGE, it) }
@@ -112,7 +111,7 @@ class ComposeViewModelTest {
 
     @Test
     fun aRefusedSendStaysOnScreenWithTheReason() = runTest(dispatcher) {
-        val outbox = Outbox(DemoMailRepository(clock, this, drafts), refuse = "No space left")
+        val outbox = Outbox(SampleMailRepository(clock, this, drafts), refuse = "No space left")
         val vm = viewModel(ComposeArgs(ComposeMode.NEW), outbox)
         vm.type(Field.TO, "a@example.com,")
         vm.send {}
@@ -125,7 +124,7 @@ class ComposeViewModelTest {
     @Test
     fun aMessageThatMayHaveBeenSentIsAskedAbout() = runTest(dispatcher) {
         drafts.save(Draft(id = "e7", accountId = "personal", to = listOf("a@example.com"), maybeSent = true))
-        val outbox = Outbox(DemoMailRepository(clock, this, drafts))
+        val outbox = Outbox(SampleMailRepository(clock, this, drafts))
         val vm = viewModel(ComposeArgs(ComposeMode.NEW, draftId = "e7"), outbox)
         vm.send {}
         advanceUntilIdle()

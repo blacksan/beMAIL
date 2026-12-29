@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-IMAPS, POP3S, SMTPS, UNTRUSTED = 10993, 10995, 10465, 11993
+IMAPS, POP3S, SMTPS, UNTRUSTED, FLAKY = 10993, 10995, 10465, 11993, 12995
 
 
 def openssl(*args):
@@ -246,6 +246,30 @@ class Refuse(socketserver.BaseRequestHandler):
             sock.recv(1024)
 
 
+class Flaky(socketserver.BaseRequestHandler):
+    """POP3 behind a line that swallows its first connection: only a client that tries again gets through."""
+
+    def handle(self):
+        with self.server.lock:
+            self.server.count += 1
+            first = self.server.count == 1
+        if first:
+            time.sleep(120)
+            return
+        with socket.create_connection(("127.0.0.1", POP3S)) as upstream:
+            def copy(source, target):
+                try:
+                    while data := source.recv(65536):
+                        target.sendall(data)
+                    target.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+            back = threading.Thread(target=copy, args=(upstream, self.request), daemon=True)
+            back.start()
+            copy(self.request, upstream)
+            back.join()
+
+
 def server_context(cert, key):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
@@ -263,8 +287,12 @@ class Servers:
                 "-addext", "subjectAltName=IP:10.0.2.2", "-keyout", str(d / "bad.key"), "-out", str(d / "bad.pem"))
         self.untrusted = Server(UNTRUSTED, Refuse, server_context(d / "bad.pem", d / "bad.key"))
 
+        self.flaky = Server(FLAKY, Flaky, None)
+        self.flaky.lock, self.flaky.count = threading.Lock(), 0
+
     def stop(self):
         self.smtp.shutdown()
+        self.flaky.shutdown()
         self.untrusted.shutdown()
         self.dovecot.stop()
 

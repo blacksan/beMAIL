@@ -15,6 +15,4 @@ android {
 dependencies {
     api(project(":core:model"))
     api(libs.coroutines.android)
-    testImplementation(libs.junit)
-    testImplementation(libs.coroutines.test)
 }
