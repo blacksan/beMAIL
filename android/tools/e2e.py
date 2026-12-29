@@ -383,8 +383,7 @@ def motion(servers):
     shell("input swipe 540 800 540 1900 500")
     expect("Pulled e2e", seconds=30)
     # The indicator is described only while it shows.
-    until("the indicator did not go", lambda: not find("Checking for mail"), seconds=20)
-    assert not find("Still checking"), "the check did not end in time"
+    until("the indicator did not go", lambda: not find("Checking for mail"), seconds=8)
     shot("after_refresh")
 
     step("the open message is back after the system ends the app")

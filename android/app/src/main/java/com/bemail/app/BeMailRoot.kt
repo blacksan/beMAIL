@@ -78,9 +78,7 @@ import com.bemail.feature.inbox.MailListViewModel
 import com.bemail.feature.inbox.StarredScreen
 import com.bemail.feature.message.MessageScreen
 import com.bemail.feature.message.MessageViewModel
-import com.bemail.feature.settings.LicencesScreen
 import com.bemail.feature.settings.MoreScreen
-import com.bemail.feature.settings.PrivacyScreen
 import com.bemail.feature.settings.SettingsViewModel
 import com.bemail.feature.transfer.ImportScreen
 import com.bemail.feature.transfer.ImportViewModel
@@ -334,8 +332,6 @@ private fun Pages(
                                     MoreScreen(
                                         viewModel = viewModel(key = "settings") { SettingsViewModel(env.settings) },
                                         version = BuildConfig.VERSION_NAME,
-                                        onPrivacy = { push(PrivacyKey) },
-                                        onLicences = { push(LicencesKey) },
                                         onNotifications = onNotificationSettings,
                                         updateStatus = updateStatus(update),
                                         onUpdate = env.updates::advance,
@@ -361,8 +357,6 @@ private fun Pages(
                                     onDone = ::leaveImport,
                                 )
                             }
-                            entry<PrivacyKey> { PrivacyScreen(::back) }
-                            entry<LicencesKey> { LicencesScreen(::back) }
                         },
                     )
             }

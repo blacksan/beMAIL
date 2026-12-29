@@ -133,10 +133,25 @@ class MailListViewModelTest {
             override suspend fun refresh(): String? = done.await()
         })
         vm.refresh()
-        advanceTimeBy(20_000)
+        advanceTimeBy(2_000)
         assertTrue(vm.state.value.refreshing)
         done.complete(null)
         assertFalse(vm.state.value.refreshing)
+    }
+
+    @Test
+    fun aRefreshThatNeverEndsShowsForFiveSeconds() = runTest(dispatcher) {
+        val done = CompletableDeferred<String?>()
+        val sample = sample()
+        val vm = viewModel(object : MailRepository by sample {
+            override suspend fun refresh(): String? = done.await()
+        })
+        vm.refresh()
+        advanceTimeBy(MAX_REFRESH_MILLIS - 1)
+        assertTrue(vm.state.value.refreshing)
+        advanceTimeBy(2)
+        assertFalse(vm.state.value.refreshing)
+        done.complete(null)
     }
 
     @Test

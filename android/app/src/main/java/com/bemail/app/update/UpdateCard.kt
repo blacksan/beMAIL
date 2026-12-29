@@ -45,7 +45,7 @@ fun UpdateCard(state: UpdateState, onAdvance: () -> Unit) {
 
 /** The same for the row under More, which always says something. */
 fun updateStatus(state: UpdateState): String = when (state) {
-    is UpdateState.None -> if (state.checked) "You have the newest version" else "Look for a new version now"
+    is UpdateState.None -> if (state.checked) "You have the newest version" else "Tap to check for updates"
     UpdateState.Checking -> "Looking"
     is UpdateState.Downloading -> "Downloading ${state.version}, ${state.percent} %"
     else -> words(state)?.let { (title, text) -> "$title. $text" }.orEmpty()
