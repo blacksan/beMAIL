@@ -33,7 +33,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private const val CHECK_TIMEOUT_MS = 30_000L
+/** How long a refresh the user is watching may take. */
+private const val REFRESH_TIMEOUT_MS = 15_000L
 
 internal fun outboxQuery() = Query(Scope.Outbox, null, false, "", false)
 
@@ -106,7 +107,8 @@ class EngineMailRepository(private val engine: MailEngine, private val drafts: E
 
     override suspend fun refresh(): String? = try {
         engine.call {
-            val finished = check(CHECK_TIMEOUT_MS.toULong())
+            // Only the message lists: bodies and the outbox carry on by themselves.
+            val finished = refresh(REFRESH_TIMEOUT_MS.toULong())
             val problems = accounts().mapNotNull { account ->
                 when (val state = account.state) {
                     is AccountState.Offline -> "Couldn't reach ${account.settings.name}. Check your connection."

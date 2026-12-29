@@ -378,6 +378,15 @@ def motion(servers):
         time.sleep(1)
     expect("All inboxes")
 
+    step("pulling down checks for mail, and the indicator goes")
+    servers.dovecot.deliver(ALICE, mail("Pulled e2e", ALICE, "Came with a pull."))
+    shell("input swipe 540 800 540 1900 500")
+    expect("Pulled e2e", seconds=30)
+    # The indicator is described only while it shows.
+    until("the indicator did not go", lambda: not find("Checking for mail"), seconds=20)
+    assert not find("Still checking"), "the check did not end in time"
+    shot("after_refresh")
+
     step("the open message is back after the system ends the app")
     open_message("Newsletter e2e")
     expect("HTMLMARKER")

@@ -12,6 +12,7 @@ import com.bemail.core.model.MessageSummary
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -20,11 +21,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -99,6 +102,41 @@ class MailListViewModelTest {
         assertTrue(repository.asked.all { it.size <= 140 })
         assertEquals("4960", repository.asked.last().first())
         assertEquals("5052", repository.asked.last().last())
+    }
+
+    @Test
+    fun aRefreshThatEndsAtOnceStillShowsForAMoment() = runTest(dispatcher) {
+        var checks = 0
+        val sample = sample()
+        val vm = viewModel(object : MailRepository by sample {
+            override suspend fun refresh(): String? {
+                checks++
+                return null
+            }
+        })
+        vm.refresh()
+        assertTrue(vm.state.value.refreshing)
+        // A second pull meanwhile starts nothing.
+        vm.refresh()
+        assertEquals(1, checks)
+        advanceTimeBy(MIN_REFRESH_MILLIS - 1)
+        assertTrue(vm.state.value.refreshing)
+        advanceTimeBy(2)
+        assertFalse(vm.state.value.refreshing)
+    }
+
+    @Test
+    fun aRefreshShowsForAsLongAsItRuns() = runTest(dispatcher) {
+        val done = CompletableDeferred<String?>()
+        val sample = sample()
+        val vm = viewModel(object : MailRepository by sample {
+            override suspend fun refresh(): String? = done.await()
+        })
+        vm.refresh()
+        advanceTimeBy(20_000)
+        assertTrue(vm.state.value.refreshing)
+        done.complete(null)
+        assertFalse(vm.state.value.refreshing)
     }
 
     @Test

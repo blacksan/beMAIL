@@ -58,7 +58,7 @@ interface MailRepository {
     /** The known correspondent with this address, if any. */
     fun contact(email: String): Address?
 
-    /** Checks every account now. Returns what went wrong, or null. */
+    /** Checks every account now, until the message lists are up to date. Returns what went wrong, or null. */
     suspend fun refresh(): String?
 
     suspend fun setRead(id: String, read: Boolean)

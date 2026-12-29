@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -183,6 +184,12 @@ internal fun MailLazyList(
             dismissButton = { TextButton(onClick = { viewModel.confirmDelete(false) }) { Text("Cancel") } },
         )
     }
+    // Material only moves the indicator away when it sees the refresh start and end, so it is also sent
+    // away here after every pull and every refresh.
+    var pulls by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pull, state.refreshing, pulls) {
+        if (!state.refreshing) pull.animateToHidden()
+    }
     // Tagged only while it shows, so that tests can tell that it has gone.
     val indicatorShown by remember(pull) { derivedStateOf { pull.distanceFraction > 0f } }
     val indicator = if (state.refreshing || indicatorShown) {
@@ -192,7 +199,10 @@ internal fun MailLazyList(
     }
     PullToRefreshBox(
         isRefreshing = state.refreshing,
-        onRefresh = viewModel::refresh,
+        onRefresh = {
+            pulls++
+            viewModel.refresh()
+        },
         state = pull,
         indicator = {
             PullToRefreshDefaults.LoadingIndicator(

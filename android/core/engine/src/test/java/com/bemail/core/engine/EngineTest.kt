@@ -167,6 +167,25 @@ class EngineTest {
     }
 
     @Test
+    fun aRefreshWaitsOnlyForTheLists() = runBlocking {
+        var finished = true
+        val engine = engine(
+            fakeCore { name, _ ->
+                when (name) {
+                    // Anything slower, such as "check", fails the test.
+                    "refresh" -> finished
+                    "accounts" -> emptyList<Any>()
+                    else -> error("unexpected call $name")
+                }
+            },
+        )
+        val repository = EngineMailRepository(engine, EngineDraftRepository(engine, InMemoryDraftRepository()))
+        assertNull(repository.refresh())
+        finished = false
+        assertEquals("Still checking. New mail will appear as it arrives.", repository.refresh())
+    }
+
+    @Test
     fun onlyContentOfOtherAppsMayBeAttached() {
         assertTrue(mayAttach("content", "media", "com.bemail.app"))
         assertFalse(mayAttach("file", null, "com.bemail.app"))
