@@ -166,6 +166,61 @@ pub struct DemoService {
 }
 
 impl crate::service::AppService for DemoService {
+    fn calendars(&self) -> Result<Vec<CalendarInfo>> {
+        Ok(Vec::new())
+    }
+    fn set_calendar_shown(&self, _calendar: CalendarId, _shown: bool) -> Result<()> {
+        Ok(())
+    }
+    fn set_default_calendar(&self, _calendar: CalendarId) -> Result<()> {
+        Ok(())
+    }
+    fn calendar_state(&self, _account: AccountId) -> Result<CalendarState> {
+        Ok(CalendarState::NotFound)
+    }
+    fn calendar_url(&self, _account: AccountId) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn set_calendar_url(&self, _account: AccountId, _url: Option<String>) -> Result<()> {
+        Ok(())
+    }
+    fn set_calendar_enabled(&self, _account: AccountId, _enabled: bool) -> Result<()> {
+        Ok(())
+    }
+    fn refresh_calendars(&self, _limit: Duration) -> Result<bool> {
+        Ok(true)
+    }
+    fn occurrences(
+        &self,
+        _from: Timestamp,
+        _to: Timestamp,
+        _zone: &str,
+    ) -> Result<Vec<Occurrence>> {
+        Ok(Vec::new())
+    }
+    fn event_detail(&self, _event: EventId, _occurrence: i64, _zone: &str) -> Result<EventDetail> {
+        Err(Error::NotFound)
+    }
+    fn save_event(&self, _draft: EventDraft, _scope: EditScope) -> Result<EventId> {
+        Err(Error::NotFound)
+    }
+    fn delete_event(&self, _event: EventId, _occurrence: i64, _scope: EditScope) -> Result<()> {
+        Ok(())
+    }
+    fn event_reminders(
+        &self,
+        _from: Timestamp,
+        _to: Timestamp,
+        _zone: &str,
+    ) -> Result<Vec<Reminder>> {
+        Ok(Vec::new())
+    }
+    fn calendar_conflicts(&self) -> Result<Vec<CalendarConflict>> {
+        Ok(Vec::new())
+    }
+    fn dismiss_calendar_conflict(&self, _conflict: ConflictId) -> Result<()> {
+        Ok(())
+    }
     fn draft_error(&self, id: DraftId) -> Result<Option<String>> {
         Ok(self.state().failures.get(&id).cloned())
     }
