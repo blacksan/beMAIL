@@ -6,12 +6,16 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -234,6 +238,29 @@ class ScreenTest {
         show(InboxKey)
         compose.onNodeWithContentDescription("Calendar").performClick()
         compose.waitForIdle()
+        compose.onNodeWithText("March 2026").assertIsDisplayed()
+    }
+
+    /** Between tabs one bar stays in place; to other pages each tab has its own. There must be one to press at every step. */
+    @Test
+    fun oneBarBetweenTabsAndPages() {
+        show(InboxKey)
+        val aTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        fun tab(name: String) {
+            compose.onNode(aTab and hasContentDescription(name)).performClick()
+            compose.waitForIdle()
+        }
+        tab("Starred")
+        tab("Calendar")
+        compose.onNodeWithText("March 2026").assertIsDisplayed()
+        tab("Inbox")
+        compose.onNodeWithText("All inboxes").assertIsDisplayed()
+        compose.onNodeWithText("Budget review moved to Thursday").performClick()
+        compose.waitForIdle()
+        compose.onNode(aTab).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        tab("Calendar")
         compose.onNodeWithText("March 2026").assertIsDisplayed()
     }
 

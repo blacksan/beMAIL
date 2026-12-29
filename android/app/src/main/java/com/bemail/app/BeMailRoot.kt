@@ -26,7 +26,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -156,23 +157,30 @@ private fun Pages(
     val backStack = rememberNavBackStack(*initial.toTypedArray())
     val update by env.updates.state.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
-    /** The tab the bar's selection moves from. */
-    var previousTab by rememberSaveable { mutableIntStateOf(tabOf(initial)) }
+    /**
+     * Whether the last move was from tab to tab. The bar then stays where it is and only its selection moves; for any
+     * other page it belongs to the tab's page, to be covered and uncovered with it.
+     */
+    var betweenTabs by remember { mutableStateOf(false) }
 
     fun push(key: NavKey) {
-        if (backStack.lastOrNull() != key) backStack.add(key)
+        if (backStack.lastOrNull() == key) return
+        betweenTabs = false
+        backStack.add(key)
     }
 
     fun back() {
         if (backStack.lastOrNull() is ImportKey) onImporting(null)
-        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        if (backStack.size < 2) return
+        betweenTabs = backStack.takeLast(2).all { it in tabKeys }
+        backStack.removeAt(backStack.lastIndex)
     }
 
     fun selectTab(index: Int) {
         val key = tabKeys[index]
         if (backStack.lastOrNull() == key) return
         onImporting(null)
-        previousTab = tabOf(backStack)
+        betweenTabs = backStack.lastOrNull() in tabKeys
         backStack.add(InboxKey)
         while (backStack.size > 1) backStack.removeAt(0)
         if (key != InboxKey) backStack.add(key)
@@ -204,19 +212,15 @@ private fun Pages(
         val rail = maxWidth >= RailWidth && !welcome
         val twoPane = maxWidth >= TwoPaneWidth && !welcome
 
-        // Part of the tab's page, so that it moves with the page.
+        val steadyBar = !rail && betweenTabs && backStack.lastOrNull() in tabKeys
+
         val withBar: @Composable (Int, @Composable () -> Unit) -> Unit = { index, content ->
             if (rail) {
                 content()
             } else {
-                var selected by remember { mutableIntStateOf(previousTab) }
-                LaunchedEffect(index) {
-                    selected = index
-                    previousTab = index
-                }
                 Box(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(LocalBottomBarSpace provides FloatingNavBarSpace, content = content)
-                    FloatingNavBar(tabItems, selected, ::selectTab, Modifier.align(Alignment.BottomCenter))
+                    if (!steadyBar) FloatingNavBar(tabItems, index, ::selectTab, Modifier.align(Alignment.BottomCenter))
                 }
             }
         }
@@ -224,6 +228,16 @@ private fun Pages(
         Row(Modifier.fillMaxSize()) {
             if (rail) SideRail(tabItems, tabOf(backStack), ::selectTab)
             Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                    if (!rail && !welcome) {
+                        // Always there, so that its selection has somewhere to move from; behind the pages when it is theirs.
+                        FloatingNavBar(
+                            tabItems,
+                            tabOf(backStack),
+                            { if (steadyBar) selectTab(it) },
+                            Modifier.align(Alignment.BottomCenter).zIndex(if (steadyBar) 1f else -1f)
+                                .then(if (steadyBar) Modifier else Modifier.clearAndSetSemantics {}),
+                        )
+                    }
                     NavDisplay(
                         backStack = backStack,
                         modifier = Modifier.fillMaxSize().clipToBounds().background(Color.Black),
