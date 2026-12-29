@@ -55,4 +55,6 @@ data class Settings(
     val checkMinutes: Int = 15,
     /** Look for a new beMAIL when it is opened. */
     val autoUpdate: Boolean = true,
+    /** Suggest recipients from the mail server's contacts and directory too. */
+    val searchDirectory: Boolean = true,
 )

@@ -34,6 +34,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
     private val wallpaper = booleanPreferencesKey("wallpaper_colors")
     private val minutes = intPreferencesKey("check_minutes")
     private val update = booleanPreferencesKey("auto_update")
+    private val directory = booleanPreferencesKey("search_directory")
 
     override val settings: Flow<Settings> = store.safeData().map { p ->
         Settings(
@@ -41,6 +42,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
             wallpaperColors = p[wallpaper] ?: false,
             checkMinutes = p[minutes] ?: 15,
             autoUpdate = p[update] ?: true,
+            searchDirectory = p[directory] ?: true,
         )
     }
 
@@ -58,6 +60,10 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
 
     override suspend fun setAutoUpdate(enabled: Boolean) {
         store.edit { it[update] = enabled }
+    }
+
+    override suspend fun setSearchDirectory(enabled: Boolean) {
+        store.edit { it[directory] = enabled }
     }
 }
 

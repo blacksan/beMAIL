@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::api::*;
 use crate::auth::Credentials;
+use crate::calendar::directory::Directory;
 use crate::calendar::{self, Calendar};
 use crate::imap::{Client, sync as imap_sync};
 use crate::net::{self, Network};
@@ -183,6 +184,7 @@ pub(crate) struct Inner {
     pub stop: Arc<AtomicBool>,
     pub sender: Signal,
     pub calendar: Calendar,
+    directory: Directory,
     secrets: Arc<dyn SecretStore>,
     install: String,
     events: Mutex<Listeners>,
@@ -613,6 +615,7 @@ impl Engine {
             stop: Arc::default(),
             sender: Signal::default(),
             calendar,
+            directory: Directory::default(),
             secrets,
             install,
             events: Mutex::new(Listeners {
@@ -702,6 +705,21 @@ impl Engine {
     /// Addresses from the user's mail for what has been typed so far.
     pub fn suggest_addresses(&self, prefix: &str, limit: usize) -> Result<Vec<Address>> {
         self.inner.store.suggest_addresses(prefix, limit)
+    }
+
+    /// People the account's own server knows (contacts there, and the organisation's
+    /// directory) for what has been typed so far. Asks the server and waits, up to some
+    /// seconds; empty if it has no directory, if the text is a single letter, or if a
+    /// later question has overtaken this one.
+    pub fn search_directory(&self, account: AccountId, text: &str) -> Result<Vec<Address>> {
+        let settings = self.inner.store.account_settings(account)?;
+        self.inner.directory.search(
+            &self.inner.network,
+            account,
+            &settings,
+            || self.inner.secret(account),
+            text,
+        )
     }
 
     /// Something the user should know about an account, such as a change the server
@@ -1026,6 +1044,7 @@ impl MailService for Engine {
                     .update_account(id, &settings, other_mailbox)
             });
         self.start(id)?;
+        self.inner.directory.forget(id);
         self.inner.calendar.account_changed(id)?;
         self.inner.emit(Event::AccountsChanged);
         result
@@ -1035,6 +1054,7 @@ impl MailService for Engine {
         self.inner.store.account_settings(id)?;
         self.halt(id);
         self.inner.store.delete_account(id)?;
+        self.inner.directory.forget(id);
         self.inner.calendar.remove_account(id)?;
         self.inner.store.clean_outbox_files()?;
         lock(&self.inner.states).remove(&id);

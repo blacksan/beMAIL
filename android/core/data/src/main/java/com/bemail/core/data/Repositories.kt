@@ -64,6 +64,12 @@ interface MailRepository {
      */
     suspend fun suggest(prefix: String): List<Address>
 
+    /**
+     * People the account's own mail server knows: the contacts kept there and the organisation's directory. Asks the
+     * server, which takes a moment; empty if it has none or cannot be reached.
+     */
+    suspend fun searchDirectory(accountId: String, text: String): List<Address> = emptyList()
+
     /** Checks every account now, until the message lists are up to date. Returns what went wrong, or null. */
     suspend fun refresh(): String?
 
@@ -123,6 +129,7 @@ interface SettingsRepository {
     suspend fun setWallpaperColors(enabled: Boolean)
     suspend fun setCheckMinutes(minutes: Int)
     suspend fun setAutoUpdate(enabled: Boolean)
+    suspend fun setSearchDirectory(enabled: Boolean)
 }
 
 /** Files to be attached, copied into the app's own storage so they are still there when the message leaves. */

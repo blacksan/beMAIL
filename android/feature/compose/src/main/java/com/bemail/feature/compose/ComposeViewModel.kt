@@ -48,7 +48,18 @@ enum class Field { TO, CC, BCC }
 data class Suggestions(val field: Field, val typed: String, val people: List<Address>)
 
 private const val MAX_SUGGESTIONS = 5
+/** Those only the server knows come after, so that they do not push out anyone from the user's own mail. */
+private const val MAX_FROM_DIRECTORY = 3
 internal const val SUGGEST_DELAY_MS = 80L
+/** Longer, as the server is asked. */
+internal const val DIRECTORY_DELAY_MS = 220L
+
+/** Whether a word of the name or the address begins with [typed]. */
+private fun Address.matches(typed: String): Boolean =
+    listOf(name, email).any { text ->
+        text.startsWith(typed, ignoreCase = true) ||
+            text.indices.any { i -> i > 0 && !text[i - 1].isLetterOrDigit() && text.startsWith(typed, i, ignoreCase = true) }
+    }
 
 data class ComposeState(
     val draft: Draft? = null,
@@ -96,12 +107,17 @@ class ComposeViewModel(
     private val clock: Clock,
     /** Outlives the screen, so the last keystrokes are still saved after leaving it. */
     private val appScope: CoroutineScope,
+    /** Whether the mail server may be asked for people. */
+    private val searchDirectory: suspend () -> Boolean = { false },
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComposeState())
     val state: StateFlow<ComposeState> = _state.asStateFlow()
     private var saveJob: Job? = null
     private var suggestJob: Job? = null
     private var dirty = false
+
+    /** Everyone the directory named while this message was written, to have them at once while typing goes on. */
+    private val named = mutableMapOf<String, LinkedHashSet<Address>>()
 
     init {
         viewModelScope.launch {
@@ -213,12 +229,27 @@ class ComposeViewModel(
         suggestJob = viewModelScope.launch {
             delay(SUGGEST_DELAY_MS)
             val found = repository.suggest(typed)
-            _state.update { state ->
-                val draft = state.draft ?: return@update state
-                val added = (draft.to + draft.cc + draft.bcc).map { it.lowercase() }.toSet()
-                val people = found.filter { it.email.lowercase() !in added && Validation.isEmail(it.email) }.take(MAX_SUGGESTIONS)
-                state.copy(suggestions = Suggestions(field, typed, people))
-            }
+            val account = _state.value.draft?.accountId.orEmpty()
+            val known = named.getOrPut(account) { LinkedHashSet() }
+            offer(field, typed, found, known.filter { it.matches(typed) })
+            delay(DIRECTORY_DELAY_MS)
+            if (!searchDirectory()) return@launch
+            val fromServer = repository.searchDirectory(account, typed)
+            if (fromServer.isEmpty()) return@launch
+            known += fromServer
+            offer(field, typed, found, fromServer)
+        }
+    }
+
+    private fun offer(field: Field, typed: String, found: List<Address>, directory: List<Address>) {
+        _state.update { state ->
+            val draft = state.draft ?: return@update state
+            val left = (draft.to + draft.cc + draft.bcc).map { it.lowercase() }.toMutableSet()
+            fun List<Address>.fresh(most: Int) =
+                filter { Validation.isEmail(it.email) }.filter { left.add(it.email.lowercase()) }.take(most)
+            // Everyone found in the mail counts as known, also those there is no room for.
+            val own = found.fresh(Int.MAX_VALUE).take(MAX_SUGGESTIONS)
+            state.copy(suggestions = Suggestions(field, typed, own + directory.fresh(MAX_FROM_DIRECTORY)))
         }
     }
 

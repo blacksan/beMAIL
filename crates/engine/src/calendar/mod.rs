@@ -3,6 +3,7 @@
 
 pub mod api;
 mod dav;
+pub(crate) mod directory;
 mod edit;
 mod event;
 mod http;
