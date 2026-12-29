@@ -72,6 +72,8 @@ fun InboxScreen(
     onCompose: () -> Unit,
     selectedId: String? = null,
     onEditAccount: (String) -> Unit = {},
+    /** Something to say about the app itself, above everything else. */
+    banner: (@Composable () -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -96,6 +98,7 @@ fun InboxScreen(
         ) { padding ->
             val empty = if (state.query.isBlank() && state.filter == FILTER_ALL) "New mail appears here." else "No messages match."
             MailLazyList(viewModel, state, listState, padding, selectedId, onOpenMessage, "Nothing here", empty) {
+                if (banner != null) item(key = "banner") { banner() }
                 items(state.notices, key = { "notice-${it.accountId}" }) { notice ->
                     NoticeCard(notice) { onEditAccount(notice.accountId) }
                 }

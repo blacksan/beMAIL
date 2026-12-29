@@ -53,4 +53,6 @@ data class Settings(
     val wallpaperColors: Boolean = false,
     /** Minutes between checks in the background; 0 for never. */
     val checkMinutes: Int = 15,
+    /** Look for a new beMAIL when it is opened. */
+    val autoUpdate: Boolean = true,
 )

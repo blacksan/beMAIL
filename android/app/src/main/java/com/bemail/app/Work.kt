@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 
 private const val SYNC = "sync"
 private const val SEND = "send"
+private const val UPDATE = "update"
 private const val CHECK_MS = 90_000L
 
 private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -32,6 +33,16 @@ object Work {
         }
         val request = PeriodicWorkRequestBuilder<SyncWorker>(minutes.toLong(), TimeUnit.MINUTES).setConstraints(online).build()
         work.enqueueUniquePeriodicWork(SYNC, ExistingPeriodicWorkPolicy.UPDATE, request)
+    }
+
+    /** Installs a downloaded update once the app has been out of sight for a while. */
+    fun update(context: Context) {
+        val request = OneTimeWorkRequestBuilder<UpdateWorker>().setInitialDelay(10, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(UPDATE, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    fun cancelUpdate(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(UPDATE)
     }
 
     fun send(context: Context) {
@@ -72,6 +83,15 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
         Result.success()
     } catch (e: MailFailure) {
         Result.retry()
+    }
+}
+
+/** The installation ends this process, so nothing may follow it. */
+class UpdateWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val container = applicationContext.container
+        if (!container.foreground) container.updater.installQuietly()
+        return Result.success()
     }
 }
 

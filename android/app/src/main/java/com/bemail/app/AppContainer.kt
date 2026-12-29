@@ -2,6 +2,7 @@ package com.bemail.app
 
 import android.content.Context
 import androidx.navigation3.runtime.NavKey
+import com.bemail.app.update.Updater
 import com.bemail.core.data.MailRepository
 import com.bemail.core.datastore.DataStoreDraftRepository
 import com.bemail.core.datastore.DataStoreSettingsRepository
@@ -52,6 +53,8 @@ class AppContainer(context: Context) {
 
     val engineDrafts by lazy { EngineDraftRepository(engine, DataStoreDraftRepository(app)) }
 
+    val updater by lazy { Updater(app, scope, BuildConfig.VERSION_NAME) { settings.settings.first().autoUpdate } }
+
     val real: AppEnv by lazy {
         val repository: MailRepository = ScheduledSends(EngineMailRepository(engine, engineDrafts)) { Work.send(app) }
         AppEnv(
@@ -68,6 +71,7 @@ class AppContainer(context: Context) {
                 val rendered = renderHtml(html, remote)
                 RenderedMail(rendered.document, rendered.blockedRemote)
             },
+            updates = updater,
         )
     }
 }

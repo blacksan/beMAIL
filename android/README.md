@@ -12,6 +12,7 @@ with an app password. Browser sign-in (Gmail, Outlook) is not built; the screens
   or may not have left is marked and never sent again without asking
 - HTML mail sanitised in Rust and shown with JavaScript off; remote pictures on request
 - Setting up another device with a QR code, without passwords (format: `core/model/TransferCode.kt`)
+- Updating itself from the GitHub releases (`app/.../update`); test builds, with a dash in the version, do not
 - Opening and saving attachments; `mailto:` links and sharing into the app
 - IMAP push while the app is open, a background check with WorkManager, notifications with a channel per account
 

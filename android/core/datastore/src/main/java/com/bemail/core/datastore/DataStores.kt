@@ -33,12 +33,14 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
     private val theme = stringPreferencesKey("theme")
     private val wallpaper = booleanPreferencesKey("wallpaper_colors")
     private val minutes = intPreferencesKey("check_minutes")
+    private val update = booleanPreferencesKey("auto_update")
 
     override val settings: Flow<Settings> = store.safeData().map { p ->
         Settings(
             themeMode = ThemeMode.entries.firstOrNull { it.name == p[theme] } ?: ThemeMode.SYSTEM,
             wallpaperColors = p[wallpaper] ?: false,
             checkMinutes = p[minutes] ?: 15,
+            autoUpdate = p[update] ?: true,
         )
     }
 
@@ -52,6 +54,10 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
 
     override suspend fun setCheckMinutes(minutes: Int) {
         store.edit { it[this.minutes] = minutes }
+    }
+
+    override suspend fun setAutoUpdate(enabled: Boolean) {
+        store.edit { it[update] = enabled }
     }
 }
 

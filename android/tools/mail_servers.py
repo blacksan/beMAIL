@@ -5,6 +5,9 @@ and a server with a certificate nobody trusts. All listen on this computer, whic
 """
 import base64
 import getpass
+import hashlib
+import http.server
+import json
 import grp
 import os
 import pathlib
@@ -16,7 +19,7 @@ import sys
 import threading
 import time
 
-IMAPS, POP3S, SMTPS, UNTRUSTED, FLAKY = 10993, 10995, 10465, 11993, 12995
+IMAPS, POP3S, SMTPS, UNTRUSTED, FLAKY, UPDATES = 10993, 10995, 10465, 11993, 12995, 10443
 
 
 def openssl(*args):
@@ -268,6 +271,40 @@ class Flaky(socketserver.BaseRequestHandler):
             back.start()
             copy(self.request, upstream)
             back.join()
+
+
+class Updates(http.server.BaseHTTPRequestHandler):
+    """A list of releases as GitHub gives it, with one version, and its file."""
+
+    def do_GET(self):
+        apk = self.server.apk.read_bytes()
+        name = "beMAIL-99.0.0.apk"
+        if self.path == "/releases":
+            body = json.dumps([{
+                "tag_name": "android-v99.0.0", "draft": False, "prerelease": False,
+                "assets": [{"name": name, "size": len(apk), "digest": "sha256:" + hashlib.sha256(apk).hexdigest(),
+                            "browser_download_url": f"https://10.0.2.2:{UPDATES}/download/{name}"}]}]).encode()
+        elif self.path == f"/download/{name}":
+            body = apk
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def update_server(certs, apk):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", UPDATES), Updates)
+    server.apk = pathlib.Path(apk)
+    certs = pathlib.Path(certs)
+    server.socket = server_context(certs / "cert.pem", certs / "key.pem").wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
 
 
 def server_context(cert, key):

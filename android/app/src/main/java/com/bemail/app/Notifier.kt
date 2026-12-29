@@ -19,6 +19,7 @@ const val EXTRA_MESSAGE_ID = "message"
 
 private const val CHANNEL_PREFIX = "account-"
 private const val PROBLEMS = "problems"
+private const val UPDATES = "updates"
 
 /** New mail notifications, in one category for each account. */
 class Notifier(private val context: Context) {
@@ -66,6 +67,20 @@ class Notifier(private val context: Context) {
             .setAutoCancel(true)
             .build()
         manager.notify(account.id, message.id.hashCode(), notification)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun updated(version: String) {
+        if (!allowed()) return
+        manager.createNotificationChannel(NotificationChannel(UPDATES, "Updates of beMAIL", NotificationManager.IMPORTANCE_LOW))
+        val notification = NotificationCompat.Builder(context, UPDATES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("beMAIL was updated")
+            .setContentText("You now have version $version")
+            .setContentIntent(open(null))
+            .setAutoCancel(true)
+            .build()
+        manager.notify(UPDATES, 0, notification)
     }
 
     @SuppressLint("MissingPermission")
