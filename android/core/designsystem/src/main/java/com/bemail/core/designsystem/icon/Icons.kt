@@ -42,6 +42,7 @@ internal fun duotone(name: String, vararg layers: Layer, viewport: Float = 24f):
 object LineIcons {
     private fun line(name: String, path: String, width: Float = 2.2f) = duotone("Line.$name", Layer(path, stroke = width))
 
+    val Plus by lazy { line("Plus", "M12 5v14M5 12h14", 2.6f) }
     val Back by lazy { line("Back", "M19 12H5M11 6l-6 6 6 6") }
     val Chevron by lazy { line("Chevron", "M9 6l6 6-6 6") }
     val Down by lazy { line("Down", "M6 9l6 6 6-6") }

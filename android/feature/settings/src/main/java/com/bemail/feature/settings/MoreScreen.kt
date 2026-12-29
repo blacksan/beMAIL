@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -70,6 +71,9 @@ fun MoreScreen(
     /** What there is to say about a newer version. */
     updateStatus: String,
     onUpdate: () -> Unit,
+    /** How the calendars are doing, such as "2 shown · up to date". */
+    calendarSummary: String,
+    onCalendars: () -> Unit,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -84,7 +88,18 @@ fun MoreScreen(
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+        LazyColumn(Modifier.fillMaxSize().testTag("moreList"), state = listState, contentPadding = padding) {
+            item(key = "calendar") {
+                SectionLabel("Calendar")
+                AppCard(Modifier.padding(horizontal = 16.dp)) {
+                    CardRow(
+                        title = "Calendars",
+                        subtitle = calendarSummary,
+                        onClick = onCalendars,
+                        leading = { TintedIcon(BeIcons.Calendar, scheme.primary) },
+                    )
+                }
+            }
             item {
                 SectionLabel("Appearance")
                 AppCard(Modifier.padding(horizontal = 16.dp)) {

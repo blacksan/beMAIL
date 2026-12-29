@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
@@ -67,6 +68,15 @@ import com.bemail.feature.accounts.AccountsViewModel
 import com.bemail.feature.accounts.AddAccountScreen
 import com.bemail.feature.accounts.AddProviderScreen
 import com.bemail.feature.accounts.SignInScreen
+import com.bemail.feature.calendar.CalendarScreen
+import com.bemail.feature.calendar.CalendarViewModel
+import com.bemail.feature.calendar.CalendarsScreen
+import com.bemail.feature.calendar.CalendarsViewModel
+import com.bemail.feature.calendar.EditArgs
+import com.bemail.feature.calendar.EditScreen
+import com.bemail.feature.calendar.EditViewModel
+import com.bemail.feature.calendar.EventScreen
+import com.bemail.feature.calendar.EventViewModel
 import com.bemail.feature.compose.ComposeArgs
 import com.bemail.feature.compose.ComposeScreen
 import com.bemail.feature.compose.ComposeViewModel
@@ -85,19 +95,20 @@ import com.bemail.feature.transfer.ImportViewModel
 import com.bemail.feature.transfer.ScanScreen
 import com.bemail.feature.transfer.ShareScreen
 import com.bemail.feature.transfer.ShareViewModel
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-private val tabKeys: List<NavKey> = listOf(InboxKey, StarredKey, FoldersKey, AccountsKey, MoreKey)
+private val tabKeys: List<NavKey> = listOf(InboxKey, StarredKey, FoldersKey, CalendarKey, MoreKey)
 
 private val tabItems = listOf(
     NavItem("Inbox", BeIcons.Inbox),
     NavItem("Starred", BeIcons.Star),
     NavItem("Folders", BeIcons.Folder),
-    NavItem("Accounts", BeIcons.Accounts),
+    NavItem("Calendar", BeIcons.Calendar),
     NavItem("More", BeIcons.More),
 )
 
@@ -290,19 +301,62 @@ private fun Pages(
                                 )
                             }
                             entry<AccountsKey> {
+                                AccountsScreen(
+                                    viewModel = viewModel(key = "accounts") {
+                                        AccountsViewModel(env.mail, env.clock, env.accounts)
+                                    },
+                                    onCheckMail = {
+                                        env.scope.launch { env.messenger.show(env.mail.refresh() ?: "Mail checked") }
+                                    },
+                                    onOpenAccount = { push(AddAccountKey(it.kind, accountId = it.id)) },
+                                    onAddAccount = { push(AddProviderKey) },
+                                    onShare = { push(ShareKey) },
+                                )
+                            }
+                            entry<CalendarKey> {
                                 withBar(3) {
-                                    AccountsScreen(
-                                        viewModel = viewModel(key = "accounts") {
-                                            AccountsViewModel(env.mail, env.clock, env.accounts)
+                                    CalendarScreen(
+                                        viewModel = viewModel(key = "calendar") {
+                                            CalendarViewModel(env.calendar, env.mail, env.clock, env.zone, env.messenger)
                                         },
-                                        onCheckMail = {
-                                            env.scope.launch { env.messenger.show(env.mail.refresh() ?: "Mail checked") }
-                                        },
-                                        onOpenAccount = { push(AddAccountKey(it.kind, accountId = it.id)) },
-                                        onAddAccount = { push(AddProviderKey) },
-                                        onShare = { push(ShareKey) },
+                                        onOpenEvent = { event, occurrence -> push(EventKey(event, occurrence)) },
+                                        onNewEvent = { push(EditEventKey(day = it.toString())) },
+                                        onCalendars = { push(CalendarsKey) },
+                                        onUpdatePassword = { push(AddAccountKey(AccountKind.IMAP, accountId = it)) },
                                     )
                                 }
+                            }
+                            entry<EventKey> { key ->
+                                EventScreen(
+                                    viewModel = viewModel(key = "event-${key.eventId}-${key.occurrence}") {
+                                        EventViewModel(
+                                            key.eventId, key.occurrence, env.calendar, env.mail, env.clock, env.zone,
+                                            env.messenger,
+                                        )
+                                    },
+                                    onBack = ::back,
+                                    onEdit = { push(EditEventKey(key.eventId, key.occurrence, it)) },
+                                )
+                            }
+                            entry<EditEventKey> { key ->
+                                val args = EditArgs(key.eventId, key.occurrence, key.scope, key.day?.let(LocalDate::parse))
+                                EditScreen(
+                                    viewModel = viewModel(key = "edit-$key") {
+                                        EditViewModel(
+                                            createSavedStateHandle(), args, env.calendar, env.mail, env.messenger,
+                                            env.clock, env.zone,
+                                        )
+                                    },
+                                    isNew = key.eventId == null,
+                                    onClose = ::back,
+                                )
+                            }
+                            entry<CalendarsKey> {
+                                CalendarsScreen(
+                                    viewModel = calendarsViewModel(env),
+                                    onBack = ::back,
+                                    onUpdatePassword = { push(AddAccountKey(AccountKind.IMAP, accountId = it)) },
+                                )
                             }
                             entry<AddProviderKey> {
                                 AddProviderScreen(::back, { push(SignInKey(it)) }, { push(AddAccountKey(it)) }, { push(ScanKey) })
@@ -329,12 +383,15 @@ private fun Pages(
                             }
                             entry<MoreKey> {
                                 withBar(4) {
+                                    val calendars by calendarsViewModel(env).state.collectAsStateWithLifecycle()
                                     MoreScreen(
                                         viewModel = viewModel(key = "settings") { SettingsViewModel(env.settings) },
                                         version = BuildConfig.VERSION_NAME,
                                         onNotifications = onNotificationSettings,
                                         updateStatus = updateStatus(update),
                                         onUpdate = env.updates::advance,
+                                        calendarSummary = calendars.summary,
+                                        onCalendars = { push(CalendarsKey) },
                                     )
                                 }
                             }
@@ -371,6 +428,11 @@ private fun Pages(
 /** The account of a scanned code that [key] stands for. */
 private fun scanned(key: AddAccountKey): AccountSetup? =
     (key.code?.let(TransferCode::decode) as? TransferCode.Result.Read)?.transfer?.accounts?.getOrNull(key.position)
+
+@Composable
+private fun calendarsViewModel(env: AppEnv): CalendarsViewModel = viewModel(key = "calendars") {
+    CalendarsViewModel(env.calendar, env.mail, env.clock, env.zone, env.messenger, env.scope)
+}
 
 @Composable
 private fun listViewModel(env: AppEnv, query: MailboxQuery): MailListViewModel =

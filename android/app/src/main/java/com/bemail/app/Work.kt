@@ -20,6 +20,7 @@ private const val SYNC = "sync"
 private const val SEND = "send"
 private const val UPDATE = "update"
 private const val CHECK_MS = 90_000L
+private const val CALENDAR_MS = 30_000L
 
 private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -66,6 +67,13 @@ internal suspend fun checkAndNotify(context: Context, container: AppContainer) {
         check(CHECK_MS.toULong())
         takeArrivals()
     }
+    // The calendar after the mail, and never in its way.
+    try {
+        container.calendar.refresh(CALENDAR_MS)
+    } catch (e: MailFailure) {
+        // The calendar page shows what is wrong.
+    }
+    container.reminders.sync()
     if (container.foreground) return
     val notifier = Notifier(context)
     notifier.channels(accounts)

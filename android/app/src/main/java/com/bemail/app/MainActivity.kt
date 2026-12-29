@@ -133,6 +133,11 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra(EXTRA_MESSAGE_ID)?.let { container.requests.trySend(MessageKey(it)) }
             return
         }
+        if (intent.action == ACTION_OPEN_EVENT) {
+            val event = intent.getLongExtra(EXTRA_EVENT_ID, -1)
+            if (event >= 0) container.requests.trySend(EventKey(event, intent.getLongExtra(EXTRA_OCCURRENCE, 0)))
+            return
+        }
         val request = composeRequest(intent) ?: return
         lifecycleScope.launch { draftFrom(container, request) }
     }

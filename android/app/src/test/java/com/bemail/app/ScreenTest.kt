@@ -15,7 +15,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -30,6 +31,7 @@ import com.bemail.core.data.MailRepository
 import com.bemail.core.testing.SampleMailRepository
 import com.bemail.core.testing.InMemoryDraftRepository
 import com.bemail.core.testing.InMemorySettingsRepository
+import com.bemail.core.testing.SampleCalendarRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.AccountKind
@@ -50,6 +52,7 @@ import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +102,8 @@ class ScreenTest {
             attachments = null,
             renderer = { html, _ -> RenderedMail(html, false) },
             updates = updates,
+            calendar = SampleCalendarRepository(LocalDate.of(2026, 3, 9), ZoneOffset.UTC),
+            zone = MutableStateFlow(ZoneOffset.UTC),
         )
     }
 
@@ -298,7 +303,8 @@ class ScreenTest {
     @Test
     fun tappingTheVersionLooksForAnUpdate() {
         show(InboxKey, MoreKey, dark = false)
-        compose.onNodeWithText("beMAIL ${BuildConfig.VERSION_NAME}").performScrollTo().performClick()
+        compose.onNodeWithTag("moreList").performScrollToNode(hasText("beMAIL ${BuildConfig.VERSION_NAME}"))
+        compose.onNodeWithText("beMAIL ${BuildConfig.VERSION_NAME}").performClick()
         assertEquals(1, updates.advanced)
         compose.onNodeWithText("About", ignoreCase = true).assertDoesNotExist()
     }
@@ -344,7 +350,7 @@ class ScreenTest {
     }
 }
 
-private class FakeUpdates : Updates {
+internal class FakeUpdates : Updates {
     override val state = MutableStateFlow<UpdateState>(UpdateState.None())
     var advanced = 0
     override fun advance() {
@@ -352,7 +358,7 @@ private class FakeUpdates : Updates {
     }
 }
 
-private object NoFiles : AttachmentStaging {
+internal object NoFiles : AttachmentStaging {
     override suspend fun stage(uri: String): DraftAttachment = DraftAttachment(uri, 0, uri)
     override fun newFile(name: String) = File(name)
     override suspend fun clean(keep: Set<String>) {}
@@ -366,7 +372,7 @@ private fun sample(id: String) = AccountSetup(
     name = "Account $id",
 )
 
-private object NoAccounts : AccountManager {
+internal object NoAccounts : AccountManager {
     override suspend fun discover(email: String): AccountSetup? = null
     override suspend fun add(setup: AccountSetup, password: ByteArray, progress: (AddStage) -> Unit) = "1"
     override suspend fun setup(id: String): AccountSetup? = sample(id)
