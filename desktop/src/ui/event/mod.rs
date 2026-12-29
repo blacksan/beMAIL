@@ -129,8 +129,6 @@ pub struct EventPane {
     error: Option<String>,
     /// A save or delete is on its way.
     busy: bool,
-    /// The host asked the whole pane to go, not only the form.
-    leaving: bool,
     /// Late answers are dropped.
     generation: u64,
     focus: FocusHandle,
@@ -187,7 +185,6 @@ impl EventPane {
             dialog: None,
             error: None,
             busy: false,
-            leaving: false,
             generation: 0,
             focus,
             dialog_focus: cx.focus_handle(),
@@ -231,23 +228,10 @@ impl EventPane {
         self.editor.is_some()
     }
 
-    /// Whether closing would lose something typed.
+    /// Whether closing would lose something typed. A host that takes the pane away itself asks
+    /// first; the pane's own cross and Escape do so here.
     pub fn has_unsaved(&self, cx: &App) -> bool {
         self.editor.as_ref().is_some_and(|e| e.changed(cx))
-    }
-
-    /// Closes the whole pane, asking first if something typed would be lost. Once it may go,
-    /// [`EventPaneEvent::Closed`] is emitted.
-    pub fn ask_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        if self.has_unsaved(cx) {
-            self.leaving = true;
-            self.ask(Dialog::Discard, window, cx);
-        } else {
-            self.close(cx);
-        }
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -436,7 +420,7 @@ impl EventPane {
 
     /// Back to the event the form was for, or away if there was none.
     fn leave_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.event.is_none() || std::mem::take(&mut self.leaving) {
+        if self.event.is_none() {
             self.close(cx);
             return;
         }
@@ -478,7 +462,6 @@ impl EventPane {
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dialog = None;
-        self.leaving = false;
         let focus = self.before_dialog.take();
         window.focus(focus.as_ref().unwrap_or(&self.focus), cx);
         cx.notify();

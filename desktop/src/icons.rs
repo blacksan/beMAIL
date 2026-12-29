@@ -44,7 +44,6 @@ assets!(
     "downloads",
     "globe",
     "history",
-    "globe",
     "about",
     "qr",
     "line-search",
