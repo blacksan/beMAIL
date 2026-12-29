@@ -13,6 +13,7 @@ use gpui_kit::{AnyWindowHandle, App, AsyncApp, Context, Entity, ScrollStrategy, 
 use serde::Serialize;
 
 use crate::demo;
+use crate::ui::showcase::Part;
 use crate::ui::{Content, Mail, Screen};
 use listener::Listener;
 use metrics::{Summary, round, summarise};
@@ -87,6 +88,10 @@ struct Report {
     web_view_hidden_under_menu: bool,
     web_view_hidden_on_other_screens: bool,
     editor_window_opened: bool,
+    /// Until the calendar's events were read.
+    calendar_ms: f64,
+    event_opened: bool,
+    event_form_opened: bool,
 }
 
 /// The window and its state, from the driving task.
@@ -271,6 +276,7 @@ async fn drive(
     overlays(driver, report, cx).await?;
     scroll(driver, report, ids.len(), cx).await?;
     search(driver, report, cx).await?;
+    calendar(driver, report, cx).await?;
     editor(driver, report, plain, cx).await
 }
 
@@ -396,6 +402,58 @@ async fn search(driver: &Driver, report: &mut Report, cx: &mut AsyncApp) -> Resu
         bail!("search returned the wrong results: {found:?}");
     }
     report.search_applied = summarise(applied);
+    Ok(())
+}
+
+/// The calendar, one of its events and the form for a new one.
+async fn calendar(driver: &Driver, report: &mut Report, cx: &mut AsyncApp) -> Result<()> {
+    let start = Instant::now();
+    driver.update(cx, |m, window, cx| m.show_part(Part::Calendar, window, cx))?;
+    driver
+        .wait(cx, "the calendar", |m, cx| {
+            m.calendar.as_ref().is_some_and(|c| c.read(cx).is_loaded())
+        })
+        .await?;
+    driver.next_frame(cx).await?;
+    report.calendar_ms = ms(start.elapsed());
+    sleep(cx, 100).await;
+    if driver.web_visible(cx)? {
+        report
+            .failures
+            .push("the web view stayed above the calendar".into());
+    }
+    let pane = |m: &Mail, cx: &App| {
+        let calendar = m.calendar.as_ref()?.read(cx);
+        let pane = calendar.pane()?.read(cx);
+        Some((pane.is_shown(), pane.is_editing()))
+    };
+    for (part, wanted) in [
+        (Part::Event, (true, false)),
+        (Part::Week, (true, false)),
+        (Part::EventForm, (false, true)),
+    ] {
+        driver.update(cx, |m, window, cx| m.show_part(part, window, cx))?;
+        driver
+            .wait(cx, &format!("{part:?} in the calendar"), |m, cx| {
+                pane(m, cx) == Some(wanted)
+            })
+            .await?;
+        // Drawn, not only made.
+        driver.next_frame(cx).await?;
+        driver.next_frame(cx).await?;
+        match part {
+            Part::EventForm => report.event_form_opened = true,
+            _ => report.event_opened = true,
+        }
+    }
+    driver.update(cx, |m, window, cx| {
+        m.show_part(Part::Calendars, window, cx);
+    })?;
+    driver.next_frame(cx).await?;
+    driver.update(cx, |m, _, cx| {
+        m.screen = Screen::Mail;
+        cx.notify();
+    })?;
     Ok(())
 }
 

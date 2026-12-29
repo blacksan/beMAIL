@@ -25,6 +25,8 @@ pub struct Settings {
     pub show_remote_images: bool,
     pub undo_send_seconds: u32,
     pub notifications: bool,
+    /// Ring the calendar's reminders.
+    pub reminders: bool,
     /// Width and height of the main window.
     pub window: Option<(f32, f32)>,
 }
@@ -37,6 +39,7 @@ impl Default for Settings {
             show_remote_images: false,
             undo_send_seconds: 10,
             notifications: true,
+            reminders: true,
             window: None,
         }
     }
