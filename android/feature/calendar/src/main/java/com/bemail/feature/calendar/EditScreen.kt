@@ -142,7 +142,7 @@ fun EditScreen(viewModel: EditViewModel, isNew: Boolean, onClose: () -> Unit) {
                     CardRow(
                         title = choice?.calendar?.name ?: "Calendar",
                         subtitle = choice?.account ?: "Choose one",
-                        onClick = if (state.onlyThis) null else ({ choosingCalendar = true }),
+                        onClick = if (state.existing) null else ({ choosingCalendar = true }),
                         leading = { TintedIcon(BeIcons.Calendar, scheme.primary) },
                     )
                     state.calendarError?.let {

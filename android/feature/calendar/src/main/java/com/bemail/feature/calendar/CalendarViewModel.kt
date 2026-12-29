@@ -299,14 +299,16 @@ class CalendarViewModel(
         viewModelScope.reporting(messenger) { repository.dismissConflict(conflict.id) }
     }
 
-    /** Puts the user's change again, over the server's version. */
-    fun useMine(conflict: CalendarConflict) {
+    /**
+     * Puts the user's change again, over the server's version. [scope] matters only for a
+     * repeating event; the conflict does not say which the user had chosen, so it is asked.
+     */
+    fun useMine(conflict: CalendarConflict, scope: EditScope = EditScope.ALL) {
         viewModelScope.reporting(messenger) {
             val mine = conflict.mine
             val event = conflict.eventId
             if (mine != null) {
-                val once = mine.occurrence != 0L && mine.repeat.kind == com.bemail.core.model.RepeatKind.NEVER
-                repository.save(mine, if (once) EditScope.THIS else EditScope.ALL)
+                repository.save(mine, scope)
             } else if (event != null) {
                 repository.delete(event, 0, EditScope.ALL)
             }

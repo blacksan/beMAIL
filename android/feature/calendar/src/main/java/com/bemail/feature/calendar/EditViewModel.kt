@@ -34,8 +34,10 @@ data class EditUiState(
     val form: EditForm? = null,
     val choices: List<CalendarChoice> = emptyList(),
     val today: LocalDate,
-    /** Only this occurrence is changed, so the repeat and the calendar stay. */
+    /** Only this occurrence is changed, so the repeat stays. */
     val onlyThis: Boolean = false,
+    /** An event that exists stays in its calendar. */
+    val existing: Boolean = false,
     /** The rule in words, shown for one the editor cannot express. */
     val repeatText: String = "",
     val titleError: String? = null,
@@ -62,7 +64,7 @@ class EditViewModel(
     private var original: EditForm? = read(ORIGINAL)
     private var notifies = false
 
-    private val _state = MutableStateFlow(EditUiState(today = now.toLocalDate(), onlyThis = args.scope == EditScope.THIS))
+    private val _state = MutableStateFlow(EditUiState(today = now.toLocalDate(), onlyThis = args.scope == EditScope.THIS, existing = args.eventId != null))
     val state: StateFlow<EditUiState> = _state.asStateFlow()
 
     private fun read(key: String): EditForm? = saved.get<String>(key)?.let { Json.decodeFromString(EditForm.serializer(), it) }

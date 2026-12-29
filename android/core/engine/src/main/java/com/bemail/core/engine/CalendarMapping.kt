@@ -104,7 +104,8 @@ internal fun FfiRepeat.toModel() = Repeat(
 
 internal fun Repeat.toFfi() = FfiRepeat(
     kind = kind.toFfi(),
-    interval = interval.coerceAtLeast(1).toUInt(),
+    // The engine compares with what it gave: an event that does not repeat has none.
+    interval = if (kind == RepeatKind.NEVER) 0u else interval.coerceAtLeast(1).toUInt(),
     weekdays = weekdays.sorted().map { it.value.toByte() }.toByteArray(),
     until = until?.toFfi(),
 )

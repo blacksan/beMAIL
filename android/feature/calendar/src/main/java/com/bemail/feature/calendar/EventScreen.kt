@@ -173,7 +173,7 @@ fun EventScreen(viewModel: EventViewModel, onBack: () -> Unit, onEdit: (EditScop
 }
 
 @Composable
-private fun ScopeDialog(title: String, text: String, onDismiss: () -> Unit, onChosen: (EditScope) -> Unit) {
+internal fun ScopeDialog(title: String, text: String, onDismiss: () -> Unit, onChosen: (EditScope) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

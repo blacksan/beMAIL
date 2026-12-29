@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bemail.core.model.RepeatKind
+import com.bemail.core.model.EditScope
 import com.bemail.core.designsystem.component.AppCard
 import com.bemail.core.designsystem.component.CardRow
 import com.bemail.core.designsystem.component.EmptyState
@@ -183,14 +185,30 @@ fun CalendarScreen(
     }
 
     val conflict = state.conflicts.firstOrNull()
-    if (reviewing && conflict != null) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val mine = conflict?.mine
+    if (asking && conflict != null && mine != null) {
+        ScopeDialog(
+            "Use yours for a repeating event", "",
+            onDismiss = { asking = false },
+            onChosen = {
+                asking = false
+                viewModel.useMine(conflict, it)
+            },
+        )
+    } else if (reviewing && conflict != null) {
         AlertDialog(
             onDismissRequest = { reviewing = false },
             title = { Text(conflict.title.ifBlank { "An event" }) },
             text = { Text("${conflict.text}\n\n${viewModel.mineText(conflict)}") },
             confirmButton = {
                 if (conflict.mine != null || conflict.eventId != null) {
-                    TextButton(onClick = { viewModel.useMine(conflict) }) {
+                    TextButton(
+                        onClick = {
+                            val repeats = mine != null && mine.eventId != null && mine.repeat.kind != RepeatKind.NEVER
+                            if (repeats) asking = true else viewModel.useMine(conflict)
+                        },
+                    ) {
                         Text(if (conflict.mine != null) "Use mine" else "Delete it anyway")
                     }
                 }
