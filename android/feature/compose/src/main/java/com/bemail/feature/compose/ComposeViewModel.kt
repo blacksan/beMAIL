@@ -57,7 +57,6 @@ data class ComposeState(
     val closed: Boolean = false,
     /** It may have been sent before, so sending again is asked first. */
     val confirmResend: Boolean = false,
-    val demo: Boolean = false,
 ) {
     val from: Account? get() = accounts.firstOrNull { it.id == draft?.accountId }
 }
@@ -91,7 +90,7 @@ class ComposeViewModel(
     /** Outlives the screen, so the last keystrokes are still saved after leaving it. */
     private val appScope: CoroutineScope,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(ComposeState(demo = repository.isDemo))
+    private val _state = MutableStateFlow(ComposeState())
     val state: StateFlow<ComposeState> = _state.asStateFlow()
     private var saveJob: Job? = null
     private var dirty = false
@@ -125,7 +124,6 @@ class ComposeViewModel(
                 subject = prefixed("Fwd:", source.summary.subject),
                 quote = quote(source),
                 attachments = source.attachments.mapNotNull { attachment ->
-                    if (repository.isDemo) return@mapNotNull DraftAttachment(attachment.name, attachment.sizeBytes, attachment.id)
                     try {
                         val file = staging.newFile(attachment.name)
                         repository.saveAttachment(source.id, attachment.id, file)
@@ -304,15 +302,10 @@ class ComposeViewModel(
         appScope.launch {
             pending?.join()
             try {
-                val demo = repository.isDemo
-                // In demo mail a new message leaves the "new" slot at once, so the next one starts clean.
-                val message = if (demo && draft.id == "new") draft.copy(id = "new-${clock.millis()}") else draft
-                if (message.id != draft.id) drafts.delete(draft.id)
-                val ticket = repository.queueSend(message)
+                val ticket = repository.queueSend(draft)
                 _state.update { it.copy(sending = false, closed = true) }
-                val text = if (demo) "Demo mail: nothing really leaves this phone" else "Sending"
                 messenger.show(
-                    UiMessage(text, "Undo", millis = SEND_UNDO_MILLIS - 200) {
+                    UiMessage("Sending", "Undo", millis = SEND_UNDO_MILLIS - 200) {
                         appScope.reporting(messenger) {
                             if (repository.cancelSend(ticket)) {
                                 reopen(ticket.draftId)

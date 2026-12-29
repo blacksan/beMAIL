@@ -31,12 +31,10 @@ data class SendTicket(val id: Long, val draftId: String)
 data class Queued(val ticket: SendTicket, val summary: MessageSummary, val problem: String?)
 
 /**
- * The seam between the UI and the mail: the engine-backed repository for real accounts, and [DemoMailRepository].
+ * The seam between the UI and the mail.
  * Calls that reach the engine suspend and throw [com.bemail.core.model.MailFailure].
  */
 interface MailRepository {
-    val isDemo: Boolean get() = false
-
     fun observeAccounts(): Flow<List<Account>>
     fun observeFolders(): Flow<List<Folder>>
 
@@ -117,7 +115,6 @@ interface SettingsRepository {
     val settings: Flow<Settings>
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setWallpaperColors(enabled: Boolean)
-    suspend fun setDemo(enabled: Boolean)
     suspend fun setCheckMinutes(minutes: Int)
 }
 

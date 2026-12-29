@@ -84,6 +84,16 @@ data class AccountForm(
         },
     )
 
+    /** The two usual ports each belong to one kind of encryption; any other port keeps the choice. */
+    fun withOutgoingPort(value: String) = copy(
+        outgoingPort = value,
+        outgoingSecurity = when (value.trim()) {
+            "587" -> Security.STARTTLS
+            "465" -> Security.TLS
+            else -> outgoingSecurity
+        },
+    )
+
     fun withServers(
         incomingHost: String = this.incomingHost,
         outgoingHost: String = this.outgoingHost,

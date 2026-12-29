@@ -15,6 +15,72 @@ const TICK: Duration = Duration::from_millis(250);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_LINE: usize = 4 * 1024 * 1024;
 
+/// The device itself cut the connection: Android does so when it changes network, sleeps or
+/// puts the app aside. It says nothing about the server.
+const INTERRUPTED: &str = "the connection was interrupted";
+/// The pauses before each new try after an interruption: time for the network to settle.
+const PAUSES: [u64; 5] = [1, 2, 4, 8, 10];
+
+/// What went wrong, in words for the user.
+pub(crate) fn describe(e: &io::Error) -> String {
+    use io::ErrorKind as K;
+    match e.kind() {
+        K::ConnectionAborted | K::NetworkDown | K::NotConnected => INTERRUPTED.into(),
+        K::ConnectionReset | K::BrokenPipe | K::UnexpectedEof => {
+            "the server closed the connection".into()
+        }
+        K::ConnectionRefused => "the server refused the connection; check the port".into(),
+        K::NetworkUnreachable | K::HostUnreachable => {
+            "there is no way to reach it from this network".into()
+        }
+        K::TimedOut | K::WouldBlock => "it did not answer in time".into(),
+        K::PermissionDenied => "this device does not let beMAIL use the network".into(),
+        _ => {
+            let text = e.to_string();
+            match text.find(" (os error ") {
+                Some(end) => text[..end].to_owned(),
+                None => text,
+            }
+        }
+    }
+}
+
+/// Whether the connection was lost on this side, so that trying again is worthwhile.
+pub(crate) fn interrupted(e: &Error) -> bool {
+    matches!(e, Error::Connect { reason, .. } if reason == INTERRUPTED)
+}
+
+/// Runs `work`, and again if the device interrupts its connection. Once interrupted, other
+/// connection errors are also given time: the next network may not be up yet. Only for work
+/// that can safely be repeated.
+pub(crate) fn persist<T>(stop: &AtomicBool, mut work: impl FnMut() -> Result<T>) -> Result<T> {
+    persist_with(&PAUSES.map(Duration::from_secs), stop, &mut work)
+}
+
+fn persist_with<T>(
+    pauses: &[Duration],
+    stop: &AtomicBool,
+    work: &mut dyn FnMut() -> Result<T>,
+) -> Result<T> {
+    let mut lost = false;
+    for pause in pauses {
+        match work() {
+            Err(e) if interrupted(&e) || (lost && matches!(e, Error::Connect { .. })) => {
+                lost = true;
+                let until = Instant::now() + *pause;
+                while Instant::now() < until {
+                    if stop.load(Ordering::Relaxed) {
+                        return Err(e);
+                    }
+                    std::thread::sleep(TICK.min(*pause));
+                }
+            }
+            other => return other,
+        }
+    }
+    work()
+}
+
 pub(crate) struct Network {
     tls: Arc<ClientConfig>,
     /// `host:port` to address, for tests.
@@ -94,7 +160,7 @@ impl Network {
             Some((_, a)) => vec![*a],
             None => (server.host.as_str(), server.port)
                 .to_socket_addrs()
-                .map_err(|e| fail(e.to_string()))?
+                .map_err(|_| fail("its address could not be found; check the name and the internet connection".into()))?
                 .collect(),
         };
         let mut last = "the name has no address".to_owned();
@@ -108,14 +174,14 @@ impl Network {
                     tcp = Some(s);
                     break;
                 }
-                Err(e) => last = e.to_string(),
+                Err(e) => last = describe(&e),
             }
         }
         let tcp = tcp.ok_or_else(|| fail(last))?;
         tcp.set_read_timeout(Some(TICK))
             .and_then(|()| tcp.set_write_timeout(Some(self.read_timeout)))
             .and_then(|()| tcp.set_nodelay(true))
-            .map_err(|e| fail(e.to_string()))?;
+            .map_err(|e| fail(describe(&e)))?;
         let mut conn = Conn {
             stream: Some(Stream::Plain(tcp)),
             buffer: Vec::new(),
@@ -212,7 +278,7 @@ impl Conn {
                 Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                     return Err(tls_error(e.to_string()));
                 }
-                Err(e) => return Err(self.error(e)),
+                Err(e) => return Err(self.error(describe(&e))),
             }
         }
         self.stream = Some(Stream::Tls(Box::new(StreamOwned::new(client, tcp))));
@@ -240,7 +306,7 @@ impl Conn {
                 Ok(true)
             }
             Err(e) if waiting(&e) => Ok(false),
-            Err(e) => Err(self.error(e)),
+            Err(e) => Err(self.error(describe(&e))),
         }
     }
 
@@ -326,8 +392,75 @@ impl Conn {
                 Some(s) => s.write_all(chunk),
                 None => return Err(self.error("not connected")),
             };
-            result.map_err(|e| self.error(e))?;
+            result.map_err(|e| self.error(describe(&e)))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lost() -> Error {
+        Error::Connect {
+            host: "h".into(),
+            reason: describe(&io::Error::from(io::ErrorKind::ConnectionAborted)),
+        }
+    }
+
+    fn refused() -> Error {
+        Error::Connect {
+            host: "h".into(),
+            reason: describe(&io::Error::from(io::ErrorKind::ConnectionRefused)),
+        }
+    }
+
+    fn run(mut answers: Vec<Result<u8>>) -> (Result<u8>, usize) {
+        answers.reverse();
+        let mut tries = 0;
+        let result = persist_with(
+            &[Duration::from_millis(1); 4],
+            &AtomicBool::new(false),
+            &mut || {
+                tries += 1;
+                answers.pop().unwrap()
+            },
+        );
+        (result, tries)
+    }
+
+    #[test]
+    fn an_interrupted_connection_is_tried_again() {
+        assert!(matches!(run(vec![Err(lost()), Ok(7)]), (Ok(7), 2)));
+        // The network is not back at once.
+        assert!(matches!(
+            run(vec![Err(lost()), Err(refused()), Ok(7)]),
+            (Ok(7), 3)
+        ));
+        let (result, tries) = run((0..5).map(|_| Err(lost())).collect());
+        assert!(interrupted(&result.unwrap_err()));
+        assert_eq!(tries, 5);
+    }
+
+    #[test]
+    fn other_errors_are_reported_at_once() {
+        assert!(matches!(run(vec![Err(refused())]), (Err(_), 1)));
+        // Above all a refused password: repeating it could lock the account.
+        assert!(matches!(run(vec![Err(Error::Auth)]), (Err(Error::Auth), 1)));
+        assert!(matches!(
+            run(vec![Err(lost()), Err(Error::Auth)]),
+            (Err(Error::Auth), 2)
+        ));
+    }
+
+    #[test]
+    fn system_codes_are_not_shown() {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        assert_eq!(describe(&io::Error::from_raw_os_error(103)), INTERRUPTED);
+        for code in 1..140 {
+            let text = describe(&io::Error::from_raw_os_error(code));
+            assert!(!text.contains("os error"), "{text}");
+        }
     }
 }

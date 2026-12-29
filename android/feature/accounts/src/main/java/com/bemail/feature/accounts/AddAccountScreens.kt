@@ -351,7 +351,7 @@ fun AddAccountScreen(
                         KeyboardType.Uri, form.outgoingHostError, "Enter a server name", Modifier.weight(1f),
                     )
                     Field(
-                        "Port", form.outgoingPort, { v -> viewModel.edit { it.copy(outgoingPort = v) } },
+                        "Port", form.outgoingPort, { v -> viewModel.edit { it.withOutgoingPort(v) } },
                         KeyboardType.Number, form.outgoingPortError, "1 to 65535", Modifier.width(92.dp),
                     )
                 }

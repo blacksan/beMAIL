@@ -1,4 +1,4 @@
-"""Emulator smoke test of the release APK: python3 smoke.py APK OUTDIR. Needs a running device on adb."""
+"""The very APK that is published starts and can add an account (e2e.py tests the rest): python3 smoke.py APK OUTDIR. Needs a running device on adb."""
 import pathlib, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
@@ -50,65 +50,18 @@ def run():
     expect("Welcome to beMAIL")
     time.sleep(3)
     shot("welcome")
-    tap("Look around with demo mail")
-    expect("All inboxes")
-    time.sleep(3)
-    shot("inbox")
-    adb("shell", "input", "swipe", "540", "1700", "540", "900", "400")
-    time.sleep(2)
-    shot("inbox_scrolled")
-    adb("shell", "input", "swipe", "540", "900", "540", "1700", "400")
-    time.sleep(1)
-    adb("shell", "input", "swipe", "540", "900", "540", "1700", "400")
-    time.sleep(2)
-    expect("All inboxes")
-    adb("shell", "input", "swipe", "540", "1500", "540", "1100", "600")
-    time.sleep(2)
-    tap("Receipt for trip 4471")
-    time.sleep(3)
-    shot("html_message")
-    # Kill the process in the background: coming back must restore the open message.
-    adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    time.sleep(2)
-    adb("shell", "am", "kill", APP)
-    time.sleep(2)
-    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
-    expect("Old mailbox")
-    shot("restored")
-    tap("Reply")
-    expect("Subject")
-    shot("reply")
-    tap("Close and keep draft")
-    tap("Back")
-    tap("Compose")
-    expect("New message")
-    shot("compose")
-    tap("Close and keep draft")
-    # Page motion, ten times slower: catch it half way in both directions.
-    expect("All inboxes")
-    adb("shell", "settings", "put", "global", "animator_duration_scale", "10")
-    time.sleep(1)
-    tap("Venue photos for Saturday")
-    time.sleep(0.6)
-    shot("page_opening")
-    time.sleep(7)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    time.sleep(0.6)
-    shot("page_closing")
-    time.sleep(7)
-    adb("shell", "settings", "put", "global", "animator_duration_scale", "1")
-    expect("All inboxes")
-    # A slow back swipe, caught before the finger lifts.
-    adb("shell", "cmd", "overlay", "enable", "com.android.internal.systemui.navbar.gestural")
-    time.sleep(5)
-    tap("Venue photos for Saturday")
-    time.sleep(2)
-    width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
-    swipe = subprocess.Popen(["adb", "shell", "input", "swipe", "2", str(height // 2), str(width * 2 // 3), str(height // 2), "5000"])
-    time.sleep(3)
-    shot("page_swiping")
-    swipe.wait(timeout=60)
-    expect("All inboxes")
+    assert find("demo") is None, "there is demo mail"
+    tap("Add account")
+    expect("Where is your mail?")
+    shot("providers")
+    for _ in range(5):
+        if find("Other, IMAP") is not None:
+            break
+        adb("shell", "input", "swipe", "540", "1500", "540", "900", "300")
+        time.sleep(1)
+    tap("Other, IMAP")
+    # No picture: the form refuses them, as it holds a password.
+    expect("Email address")
 
 try:
     run()

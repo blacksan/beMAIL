@@ -1,5 +1,6 @@
-package com.bemail.core.data
+package com.bemail.core.testing
 
+import com.bemail.core.data.SEND_UNDO_MILLIS
 import com.bemail.core.model.Draft
 import com.bemail.core.model.FolderRole
 import com.bemail.core.model.MailQuery
@@ -23,7 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class DemoMailRepositoryTest {
+class SampleMailRepositoryTest {
     private val clock = Clock.fixed(Instant.parse("2026-03-09T18:03:00Z"), ZoneOffset.UTC)
     private val today = Instant.parse("2026-03-09T00:00:00Z")
     private val inboxes = MailQuery(MailboxQuery.AllInboxes)
@@ -32,7 +33,7 @@ class DemoMailRepositoryTest {
 
     @Test
     fun inboxesAreNewestFirstWithTwoUnread() = runTest {
-        val repo = DemoMailRepository(clock, backgroundScope, InMemoryDraftRepository())
+        val repo = SampleMailRepository(clock, backgroundScope, InMemoryDraftRepository())
         val list = repo.observeList(inboxes, today).first()
         val inbox = repo.rows(list.ids)
         assertTrue(inbox.size > 200)
@@ -45,7 +46,7 @@ class DemoMailRepositoryTest {
 
     @Test
     fun archiveThenUndoRestoresTheMessage() = runTest {
-        val repo = DemoMailRepository(clock, backgroundScope, InMemoryDraftRepository())
+        val repo = SampleMailRepository(clock, backgroundScope, InMemoryDraftRepository())
         val undo = repo.move("m1", FolderRole.ARCHIVE)
         assertNotNull(undo)
         assertFalse("m1" in repo.observeList(inboxes, today).first().ids)
@@ -55,7 +56,7 @@ class DemoMailRepositoryTest {
 
     @Test
     fun movingToWhereItIsDoesNothingAndDeletingIsFinal() = runTest {
-        val repo = DemoMailRepository(clock, backgroundScope, InMemoryDraftRepository())
+        val repo = SampleMailRepository(clock, backgroundScope, InMemoryDraftRepository())
         repo.move("m2", FolderRole.TRASH)
         assertNull(repo.move("m2", FolderRole.TRASH))
         repo.deleteForever("m2")
@@ -65,7 +66,7 @@ class DemoMailRepositoryTest {
     @Test
     fun sendIsDeliveredAfterTheUndoWindow() = runTest {
         val drafts = InMemoryDraftRepository()
-        val repo = DemoMailRepository(clock, this, drafts)
+        val repo = SampleMailRepository(clock, this, drafts)
         val ticket = repo.queueSend(draft)
         advanceTimeBy(SEND_UNDO_MILLIS - 100)
         assertNotNull(drafts.get("new"))
@@ -79,7 +80,7 @@ class DemoMailRepositoryTest {
     @Test
     fun undoneSendKeepsTheDraft() = runTest {
         val drafts = InMemoryDraftRepository()
-        val repo = DemoMailRepository(clock, this, drafts)
+        val repo = SampleMailRepository(clock, this, drafts)
         assertTrue(repo.cancelSend(repo.queueSend(draft)))
         advanceUntilIdle()
         assertEquals(draft, drafts.get("new"))

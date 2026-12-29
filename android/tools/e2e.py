@@ -338,11 +338,17 @@ def run(servers):
     shell("input keyevent KEYCODE_BACK")
     time.sleep(2)
 
-    step("add a POP3 account")
+    step("add a POP3 account, though the phone drops the connection half way")
     scroll_to("Other, POP3")
     tap("Other, POP3")
-    account_form(BOB, PASSWORD, servers_module.POP3S, incoming="Incoming (POP3)")
+    account_form(BOB, PASSWORD, servers_module.FLAKY, incoming="Incoming (POP3)")
+    until("no connection was made", lambda: servers.flaky.count == 1, seconds=20)
+    # The system aborts open connections here: "Software caused connection abort (os error 103)".
+    shell("cmd connectivity airplane-mode enable")
+    time.sleep(2)
+    shell("cmd connectivity airplane-mode disable")
     expect("Your accounts", seconds=90)
+    assert servers.flaky.count > 1
     shot("two_accounts")
     tab("Inbox")
     expect("Pop hello e2e", seconds=90)
@@ -351,6 +357,59 @@ def run(servers):
     expect("Hello Bob over POP3.")
     back()
     assert dovecot.find(BOB, "INBOX", "Hello Bob over POP3."), "POP3 mail was removed from the server"
+
+
+def motion(servers):
+    step("scrolling hides the header, scrolling back shows it")
+    for n in range(15):
+        servers.dovecot.deliver(ALICE, mail(f"Filler {n}", ALICE, "To make the list long.", minutes_ago=90 + n))
+    tab("Accounts")
+    tap("Check mail now", exact=True, pause=10)
+    tab("Inbox")
+    expect("Filler 0")
+    shell("input swipe 540 1700 540 900 400")
+    time.sleep(2)
+    assert not find("All inboxes"), "the header did not hide"
+    shot("inbox_scrolled")
+    for _ in range(3):
+        shell("input swipe 540 900 540 1700 400")
+        time.sleep(1)
+    expect("All inboxes")
+
+    step("the open message is back after the system ends the app")
+    open_message("Newsletter e2e")
+    expect("HTMLMARKER")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    shell(f"am kill {APP}")
+    time.sleep(2)
+    shell(f"am start -W -n {APP}/.MainActivity")
+    expect("HTMLMARKER")
+    back()
+
+    step("page motion, ten times slower")
+    shell("settings put global animator_duration_scale 10")
+    time.sleep(1)
+    tap("Plain hello e2e", pause=0.6)
+    shot("page_opening")
+    time.sleep(7)
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(0.6)
+    shot("page_closing")
+    time.sleep(7)
+    shell("settings put global animator_duration_scale 1")
+    expect("All inboxes")
+
+    step("a slow back swipe, caught before the finger lifts")
+    shell("cmd overlay enable com.android.internal.systemui.navbar.gestural")
+    time.sleep(5)
+    open_message("Plain hello e2e")
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1])
+    swipe = subprocess.Popen(["adb", "shell", "input", "swipe", "2", str(height // 2), str(width * 2 // 3), str(height // 2), "5000"])
+    time.sleep(3)
+    shot("page_swiping")
+    swipe.wait(timeout=60)
+    expect("All inboxes")
 
 
 def secrets_must_not_show():
@@ -385,6 +444,7 @@ def main():
         servers = servers_module.Servers(temp, certs, {ALICE: PASSWORD, BOB: PASSWORD})
         try:
             run(servers)
+            motion(servers)
             secrets_must_not_show()
             crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
             assert f"Process: {APP}" not in crash, "the app crashed"

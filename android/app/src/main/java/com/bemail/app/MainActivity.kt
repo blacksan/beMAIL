@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -63,17 +62,14 @@ class MainActivity : ComponentActivity() {
             }
             AppTheme(darkTheme = dark, dynamicColor = settings.wallpaperColors) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    // Demo and real mail never share screens or their state.
-                    key(settings.demo) {
-                        if (settings.demo) Root(container.demo, welcome = false) else RealMail(container)
-                    }
+                    Mail(container)
                 }
             }
         }
     }
 
     @Composable
-    private fun RealMail(container: AppContainer) {
+    private fun Mail(container: AppContainer) {
         // Opened here first, so that a phone whose mail store cannot be read says so instead of looking empty.
         val problem by produceState<String?>(initialValue = null) {
             value = try {

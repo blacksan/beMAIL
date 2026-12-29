@@ -2,7 +2,6 @@ package com.bemail.app
 
 import android.content.Context
 import androidx.navigation3.runtime.NavKey
-import com.bemail.core.data.DemoMailRepository
 import com.bemail.core.data.MailRepository
 import com.bemail.core.datastore.DataStoreDraftRepository
 import com.bemail.core.datastore.DataStoreSettingsRepository
@@ -51,7 +50,7 @@ class AppContainer(context: Context) {
         MailCore.open(mailDir.path, KeystoreSecrets(File(app.noBackupFilesDir, "secrets")), listener, foreground)
     }
 
-    val engineDrafts by lazy { EngineDraftRepository(engine, DataStoreDraftRepository(app, engine = true)) }
+    val engineDrafts by lazy { EngineDraftRepository(engine, DataStoreDraftRepository(app)) }
 
     val real: AppEnv by lazy {
         val repository: MailRepository = ScheduledSends(EngineMailRepository(engine, engineDrafts)) { Work.send(app) }
@@ -70,10 +69,5 @@ class AppContainer(context: Context) {
                 RenderedMail(rendered.document, rendered.blockedRemote)
             },
         )
-    }
-
-    val demo: AppEnv by lazy {
-        val drafts = DataStoreDraftRepository(app)
-        AppEnv(DemoMailRepository(clock, scope, drafts), drafts, settings, clock, messenger, scope, staging)
     }
 }

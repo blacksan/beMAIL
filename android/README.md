@@ -13,7 +13,6 @@ with an app password. Browser sign-in (Gmail, Outlook) is not built; the screens
 - HTML mail sanitised in Rust and shown with JavaScript off; remote pictures on request
 - Opening and saving attachments; `mailto:` links and sharing into the app
 - IMAP push while the app is open, a background check with WorkManager, notifications with a channel per account
-- Demo mail, offered on the first screen, to look around without an account
 
 Privacy: see [PRIVACY.md](PRIVACY.md).
 
@@ -37,7 +36,7 @@ Screenshots land in `app/build/screenshots`. `tools/gen_icons.py` regenerates th
 
 - `cargo test -p bemail-engine -p bemail-mobile`
 - JVM tests of the mapping, paging, drafts and view models, and screenshot tests of the screens
-- `tools/smoke.py`: the release APK on an emulator, in demo mail
+- `tools/smoke.py`: the release APK starts on an emulator and opens the account form
 - `tools/e2e.py`: the `e2e` build (the release build that can also be told to run its background check) on an emulator,
   against Dovecot (IMAP, POP3) and an SMTP server on the CI runner, ending with a search of the device log and the
   app's files for the test passwords
@@ -59,6 +58,6 @@ Make a keystore once, and keep it and its password safe (updates must be signed 
 ## Layout
 
 - `app`: activity, navigation (Navigation 3), wiring, background work, notifications
-- `core/model`, `core/data` (repository interfaces and the demo mail), `core/engine` (the Rust engine),
+- `core/model`, `core/data` (repository interfaces), `core/testing` (sample mail for tests), `core/engine` (the Rust engine),
   `core/datastore`, `core/designsystem`, `core/ui`
 - `feature/inbox`, `message`, `compose`, `accounts`, `settings`

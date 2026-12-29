@@ -164,7 +164,6 @@ fun ComposeScreen(
                 state.sending -> "Putting it in the outbox"
                 state.attaching -> "Adding the file"
                 state.saved -> "Draft saved"
-                state.demo -> "Demo mail"
                 else -> null
             },
             navigation = { PillIconButton(LineIcons.Close, "Close and keep draft", { viewModel.flush(); onClose() }) },

@@ -1,4 +1,4 @@
-package com.bemail.core.data
+package com.bemail.core.testing
 
 import com.bemail.core.model.Account
 import com.bemail.core.model.AccountKind
@@ -12,7 +12,7 @@ import java.time.Duration
 import java.time.Instant
 
 /** Entirely fictional mail on example.com, example.org and example.net. */
-internal object DemoData {
+internal object SampleMail {
     val accounts = listOf(
         Account("personal", "Personal", "personal@example.com", AccountKind.GMAIL),
         Account("work", "Work", "work@example.com", AccountKind.OUTLOOK),
@@ -97,7 +97,7 @@ internal object DemoData {
           <tr><td><b>Total</b></td><td style="text-align:right"><b>16.00</b></td></tr>
         </table>
         <p>Timetables are on <a href="https://example.com/timetable">example.com/timetable</a>.</p>
-        <p><small>This is a demonstration message. No images or scripts are loaded.</small></p>
+        <p><small>This is a test message. No images or scripts are loaded.</small></p>
     """.trimIndent()
 
     /** [now] anchors the list: with 18:03 the times are those of the design. */
