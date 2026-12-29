@@ -17,6 +17,11 @@ pub trait AppService: MailService {
     fn outbox_draft(&self, id: MessageId) -> Option<DraftId>;
     /// Something to tell the user about an account. Cleared by reading it.
     fn take_notice(&self, account: AccountId) -> Option<String>;
+    /// People from the user's mail for what has been typed so far.
+    fn suggest_addresses(&self, prefix: &str, limit: usize) -> Result<Vec<Address>>;
+    /// *Network.* People the account's own server knows, for the same; empty if it has no
+    /// directory.
+    fn search_directory(&self, account: AccountId, text: &str) -> Result<Vec<Address>>;
     // ---- the calendar, as in `bemail_engine`'s `calendar::api` ----
     /// Every calendar of every account that has one.
     fn calendars(&self) -> Result<Vec<CalendarInfo>>;
@@ -86,6 +91,12 @@ impl AppService for Real {
     }
     fn take_notice(&self, account: AccountId) -> Option<String> {
         self.engine().as_ref().and_then(|e| e.take_notice(account))
+    }
+    fn suggest_addresses(&self, prefix: &str, limit: usize) -> Result<Vec<Address>> {
+        self.with(|e| e.suggest_addresses(prefix, limit))
+    }
+    fn search_directory(&self, account: AccountId, text: &str) -> Result<Vec<Address>> {
+        self.with(|e| e.search_directory(account, text))
     }
     fn calendars(&self) -> Result<Vec<CalendarInfo>> {
         self.with(|e| e.calendars())

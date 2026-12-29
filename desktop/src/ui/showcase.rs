@@ -16,6 +16,8 @@ pub enum Part {
     EventForm,
     /// The calendars in Settings.
     Calendars,
+    /// The editor with people offered for what is typed.
+    Suggestions,
 }
 
 impl Part {
@@ -26,6 +28,7 @@ impl Part {
             "event" => Self::Event,
             "event-form" => Self::EventForm,
             "calendars" => Self::Calendars,
+            "suggestions" => Self::Suggestions,
             _ => return None,
         })
     }
@@ -34,10 +37,17 @@ impl Part {
 /// The demo's event with a bit of everything: it repeats, has guests, notes and a reminder.
 const EVENT: &str = "Rollout review";
 
+/// The demo knows people who begin like this from its mail and from the directory.
+const TYPED: &str = "sa";
+
 impl Mail {
     pub fn show_part(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) {
         if part == Part::Calendars {
             self.show_calendar_settings(window, cx);
+            return;
+        }
+        if part == Part::Suggestions {
+            self.show_suggestions(window, cx);
             return;
         }
         self.show_calendar(window, cx);
@@ -69,9 +79,38 @@ impl Mail {
                             calendar.open(event.event, event.occurrence, window, cx);
                         }
                     }
-                    Part::Calendar | Part::Calendars => {}
+                    Part::Calendar | Part::Calendars | Part::Suggestions => {}
                 })
                 .ok();
+        })
+        .detach();
+    }
+
+    fn show_suggestions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut opened = false;
+            for _ in 0..500 {
+                let editor = this.update(cx, |this, cx| {
+                    // Only once the accounts are read is there one to write from.
+                    if !opened && !this.accounts.is_empty() {
+                        opened = true;
+                        this.new_message(cx);
+                    }
+                    let editor = this.composers.last()?.upgrade()?;
+                    Some((editor.clone(), editor.read(cx).window()))
+                });
+                if let Ok(Some((editor, window))) = editor {
+                    window
+                        .update(cx, |_, window, cx| {
+                            editor.update(cx, |editor, cx| editor.type_recipient(TYPED, window, cx))
+                        })
+                        .ok();
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            }
         })
         .detach();
     }

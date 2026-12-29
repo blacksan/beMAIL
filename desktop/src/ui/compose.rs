@@ -2,6 +2,11 @@
 //! drafts that save themselves. One thread per window writes to the engine in order, so a
 //! late save can never create a second draft or revive a sent one.
 
+mod suggestions;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -11,11 +16,13 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Bounds, Context, Div, Entity, FocusHandle, FontStyle, FontWeight, HighlightStyle,
-    KeyBinding, PathPromptOptions, Role, SharedString, Stateful, Subscription, Task,
-    TitlebarOptions, UnderlineStyle, Window, WindowBounds, WindowOptions, actions, anchored,
-    deferred, div, point, px, size,
+    AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, FontStyle, FontWeight,
+    HighlightStyle, KeyBinding, PathPromptOptions, Pixels, Role, ScrollHandle, SharedString,
+    Stateful, Subscription, Task, TitlebarOptions, UnderlineStyle, Window, WindowBounds,
+    WindowOptions, actions, anchored, deferred, div, point, px, size,
 };
+
+use suggestions::{CloseSuggestions, NextSuggestion, PreviousSuggestion, TakeSuggestion};
 
 use super::widgets::{Kind, MEDIUM, SEMIBOLD, avatar, bar, button, card, disc, icon_button, pill};
 use super::{Layout, Mail};
@@ -23,6 +30,7 @@ use crate::icons::icon;
 use crate::mail::{self, Quote};
 use crate::richtext::{BOLD, ITALIC, RichText, UNDERLINE};
 use crate::service::Service;
+use crate::suggest::Offer;
 use crate::theme::Theme;
 
 actions!(
@@ -57,6 +65,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(key("mod-w"), CloseWindow, context),
         KeyBinding::new("escape", CloseWindow, context),
     ]);
+    suggestions::bind_keys(cx);
 }
 
 /// What Undo brings back.
@@ -131,10 +140,13 @@ struct Recipients {
     line: Line,
     chips: Vec<Address>,
     input: Entity<InputState>,
+    /// The row as last laid out.
+    place: Bounds<Pixels>,
 }
 
 pub struct Compose {
     main: Entity<Mail>,
+    service: Service,
     theme: Theme,
     layout: Layout,
     accounts: Vec<Account>,
@@ -154,6 +166,12 @@ pub struct Compose {
     pub status: SharedString,
     error: Option<SharedString>,
     from_open: bool,
+    /// The people offered under a field, and the question behind them.
+    offered: Option<(Line, Offer)>,
+    lookup: Option<(Line, Task<()>)>,
+    offered_scroll: ScrollHandle,
+    /// Everyone the accounts' servers have named, to have them at once while typing goes on.
+    named: HashMap<AccountId, Vec<Address>>,
     confirm_discard: bool,
     /// Changed since it was opened.
     touched: bool,
@@ -164,6 +182,7 @@ pub struct Compose {
     jobs: async_channel::Sender<Job>,
     autosave: Option<Task<()>>,
     focus: FocusHandle,
+    window: AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -254,6 +273,7 @@ impl Compose {
             line,
             chips,
             input: cx.new(|cx| InputState::new(window, cx)),
+            place: Bounds::default(),
         };
         let to = recipients(Line::To, draft.to);
         let cc = recipients(Line::Cc, draft.cc);
@@ -281,6 +301,8 @@ impl Compose {
                         let value = input.read(cx).value().to_string();
                         if value.ends_with([',', ';']) {
                             this.commit(line, window, cx);
+                        } else {
+                            this.suggest(line, cx);
                         }
                         this.changed(cx);
                     }
@@ -291,7 +313,8 @@ impl Compose {
                         }
                     }
                     InputEvent::Blur => this.commit(line, window, cx),
-                    InputEvent::Focus => {}
+                    // Something may have been left there, and the sender changed since.
+                    InputEvent::Focus => this.suggest(line, cx),
                 },
             ));
         }
@@ -326,7 +349,7 @@ impl Compose {
         // The toolbar lights up with the selection.
         subscriptions.push(cx.observe(&body, |_, _, cx| cx.notify()));
 
-        let (jobs, results) = writer(service, draft.id);
+        let (jobs, results) = writer(service.clone(), draft.id);
         cx.spawn_in(window, async move |this, cx| {
             while let Ok(done) = results.recv().await {
                 if this
@@ -366,6 +389,7 @@ impl Compose {
         let show_cc = !cc.chips.is_empty() || !bcc.chips.is_empty();
         let mut this = Self {
             main,
+            service,
             theme,
             layout,
             account: draft.account,
@@ -384,6 +408,10 @@ impl Compose {
             status: if existed { "Draft saved" } else { "" }.into(),
             error: None,
             from_open: false,
+            offered: None,
+            lookup: None,
+            offered_scroll: ScrollHandle::new(),
+            named: HashMap::new(),
             confirm_discard: false,
             touched: false,
             finished: false,
@@ -392,6 +420,7 @@ impl Compose {
             jobs,
             autosave: None,
             focus,
+            window: window.window_handle(),
             _subscriptions: subscriptions,
         };
         this.decorate(cx);
@@ -400,6 +429,10 @@ impl Compose {
             this.changed(cx);
         }
         this
+    }
+
+    pub fn window(&self) -> AnyWindowHandle {
+        self.window
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -412,6 +445,7 @@ impl Compose {
             && let Some(first) = accounts.first()
         {
             self.account = first.id;
+            self.sender_changed(cx);
         }
         self.accounts = accounts;
         cx.notify();
@@ -427,6 +461,7 @@ impl Compose {
 
     /// Turns typed addresses into chips. What cannot be read stays in the field.
     fn commit(&mut self, line: Line, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_suggesting(line, cx);
         let input = self.line(line).input.clone();
         let typed = input.read(cx).value().to_string();
         if typed.trim().is_empty() {
@@ -688,7 +723,12 @@ impl Compose {
         self.changed(cx);
     }
 
-    fn recipient_row(&self, recipients: &Recipients, cx: &mut Context<Self>) -> Div {
+    fn recipient_row(
+        &self,
+        recipients: &Recipients,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let t = self.theme;
         let line = recipients.line;
         let label = match line {
@@ -733,8 +773,28 @@ impl Compose {
                 )
         });
         self.field_row(label)
+            .relative()
             .flex_wrap()
             .py(px(8.))
+            // Its keys are bound only while the list is there.
+            .when(self.offered_for(line).is_some(), |d| {
+                d.key_context("Suggesting")
+                    .on_action(cx.listener(|this, _: &PreviousSuggestion, _, cx| {
+                        this.step_suggestion(false, cx)
+                    }))
+                    .on_action(
+                        cx.listener(|this, _: &NextSuggestion, _, cx| {
+                            this.step_suggestion(true, cx)
+                        }),
+                    )
+                    .on_action(cx.listener(|this, _: &TakeSuggestion, window, cx| {
+                        this.take_current(window, cx)
+                    }))
+                    .on_action(cx.listener(move |this, _: &CloseSuggestions, _, cx| {
+                        this.stop_suggesting(line, cx)
+                    }))
+            })
+            .child(self.measure(line, cx))
             .children(chips)
             .child(
                 div().flex_1().min_w(px(160.)).child(
@@ -743,6 +803,7 @@ impl Compose {
                         .aria_label(label),
                 ),
             )
+            .children(self.suggestion_list(line, recipients.place, window, cx))
     }
 
     fn field_row(&self, label: &'static str) -> Div {
@@ -788,6 +849,7 @@ impl Compose {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.account = id;
                         this.from_open = false;
+                        this.sender_changed(cx);
                         this.changed(cx);
                     }))
             });
@@ -1002,7 +1064,7 @@ impl Render for Compose {
                 div()
                     .flex()
                     .items_center()
-                    .child(self.recipient_row(&self.to, cx).flex_1())
+                    .child(self.recipient_row(&self.to, window, cx).flex_1())
                     .when(!self.show_cc, |d| {
                         d.child(
                             button(&t, "show-cc", "Add Cc or Bcc")
@@ -1026,9 +1088,9 @@ impl Render for Compose {
         if self.show_cc {
             fields = fields
                 .child(line())
-                .child(self.recipient_row(&self.cc, cx))
+                .child(self.recipient_row(&self.cc, window, cx))
                 .child(line())
-                .child(self.recipient_row(&self.bcc, cx));
+                .child(self.recipient_row(&self.bcc, window, cx));
         }
         let fields = fields.child(line()).child(
             self.field_row("Subject").child(

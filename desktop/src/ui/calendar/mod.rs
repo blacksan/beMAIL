@@ -87,6 +87,8 @@ pub enum CalendarScreenEvent {
     Calendars,
     /// Let the user enter this account's password again.
     UpdatePassword(AccountId),
+    /// The changes that kept the window open have been given up.
+    Leave,
 }
 
 /// What to do with the right side.
@@ -95,6 +97,8 @@ enum Next {
     Show(EventId, i64),
     New(Date),
     Close,
+    /// The window closes too.
+    Leave,
 }
 
 enum Ask {
@@ -421,7 +425,8 @@ impl CalendarScreen {
 
     // ---- the event on the right ----
 
-    fn unsaved(&self, cx: &App) -> bool {
+    /// Whether an event has changes that closing the window would lose.
+    pub fn unsaved(&self, cx: &App) -> bool {
         self.pane
             .as_ref()
             .is_some_and(|pane| pane.view.read(cx).has_unsaved(cx))
@@ -442,12 +447,22 @@ impl CalendarScreen {
         }
     }
 
+    /// The window is asked to close: asks about the changes, then says [`CalendarScreenEvent::Leave`].
+    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Next::Leave, window, cx);
+    }
+
     fn show(&mut self, next: Next, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let (start, showing) = match next {
             Next::Close => {
                 self.pane = None;
                 window.focus(&self.focus, cx);
+                return;
+            }
+            Next::Leave => {
+                self.pane = None;
+                cx.emit(CalendarScreenEvent::Leave);
                 return;
             }
             Next::Show(event, occurrence) => (

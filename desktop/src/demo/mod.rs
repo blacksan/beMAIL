@@ -3,6 +3,7 @@
 
 mod calendar;
 mod data;
+mod people;
 #[cfg(test)]
 mod tests;
 
@@ -54,6 +55,9 @@ struct State {
     /// Messages whose text is "not downloaded yet".
     #[cfg(test)]
     unavailable: std::collections::HashSet<MessageId>,
+    /// What the directories were asked.
+    #[cfg(test)]
+    asked: Vec<(AccountId, String)>,
     listeners: Vec<async_channel::Sender<Event>>,
     calendar: calendar::Calendars,
     next_id: i64,
@@ -231,6 +235,14 @@ impl crate::service::AppService for DemoService {
 
     fn take_notice(&self, _: AccountId) -> Option<String> {
         None
+    }
+
+    fn suggest_addresses(&self, prefix: &str, limit: usize) -> Result<Vec<Address>> {
+        Ok(self.people_in_mail(prefix, limit))
+    }
+
+    fn search_directory(&self, account: AccountId, text: &str) -> Result<Vec<Address>> {
+        self.people_on_server(account, text)
     }
 }
 
