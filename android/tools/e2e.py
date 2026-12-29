@@ -215,8 +215,13 @@ def run(servers):
     dovecot.deliver(ALICE, mail("Attachment e2e", ALICE, "A file for you.", attachment="attached notes", minutes_ago=30))
     dovecot.deliver(ALICE, mail(
         "Newsletter e2e", ALICE, "Plain version",
-        html="<html><body><h1>HTMLMARKER heading</h1><script>document.title='x'</script>"
-             "<img src='https://tracker.invalid/pixel.png' width='10' height='10'><p>Rich body</p></body></html>",
+        html="<html><body style='background:#eeeeee'><table width='100%' bgcolor='#ffffff'><tr><td style='color:#222222;padding:12px'>"
+             "<h1>HTMLMARKER heading</h1><script>document.title='x'</script>"
+             "<img src='https://tracker.invalid/pixel.png' width='10' height='10'><p>Rich body</p>"
+             "<p style='background-color:#fff4ce;color:#000;padding:8px'>A light yellow note</p>"
+             "<p><a href='https://example.org' style='background:#1a73e8;color:#ffffff;padding:8px'>A blue button</a></p>"
+             "<p style='color:#00bcd4'>A cyan line</p><p style='color:#888'>Small print, <a href='https://example.org'>a link</a></p>"
+             "</td></tr></table></body></html>",
         minutes_ago=20))
     dovecot.deliver(ALICE, mail("Plain hello e2e", ALICE, "Hello Alice, this is plain text PLAINMARKER.", minutes_ago=10))
     dovecot.deliver(BOB, mail("Pop hello e2e", BOB, "Hello Bob over POP3.", minutes_ago=5))
@@ -254,6 +259,16 @@ def run(servers):
     expect("Pictures from the internet are not loaded")
     expect("HTMLMARKER")
     shot("html_message")
+    shell("cmd uimode night yes")
+    time.sleep(3)
+    expect("HTMLMARKER")
+    shot("html_message_dark")
+    tap("More actions", exact=True)
+    tap("Original colours", exact=True)
+    time.sleep(2)
+    shot("html_message_original")
+    shell("cmd uimode night no")
+    time.sleep(3)
     back()
     open_message("Attachment e2e")
     expect("notes.txt")

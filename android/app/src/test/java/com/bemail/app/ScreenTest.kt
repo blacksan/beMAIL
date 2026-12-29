@@ -106,7 +106,7 @@ class ScreenTest {
         return AppEnv(
             mail(SampleMailRepository(clock, scope, drafts)), drafts, InMemorySettingsRepository(), clock, Messenger(), scope, NoFiles, NoAccounts,
             attachments = null,
-            renderer = { html, _ -> RenderedMail(html, false) },
+            renderer = { html, _, _ -> RenderedMail(html, false) },
             updates = updates,
             calendar = SampleCalendarRepository(LocalDate.of(2026, 3, 9), ZoneOffset.UTC),
             zone = MutableStateFlow(ZoneOffset.UTC),

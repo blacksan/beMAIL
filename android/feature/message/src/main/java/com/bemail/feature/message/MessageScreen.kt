@@ -31,6 +31,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bemail.core.designsystem.component.AppCard
@@ -53,10 +55,25 @@ import com.bemail.core.designsystem.component.SectionLabel
 import com.bemail.core.designsystem.component.TintedIcon
 import com.bemail.core.designsystem.icon.BeIcons
 import com.bemail.core.designsystem.icon.LineIcons
+import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.Attachment
 import com.bemail.core.ui.Avatar
 import com.bemail.core.ui.MessageRow
 import com.bemail.core.ui.fileSize
+
+/** The colours of the card a message lies on. */
+@Composable
+fun mailColours(): MailColours {
+    val scheme = MaterialTheme.colorScheme
+    fun Color.rgb() = toArgb() and 0xFFFFFF
+    return MailColours(
+        dark = AppTheme.isDark,
+        background = scheme.surfaceContainerLow.rgb(),
+        text = scheme.onSurface.rgb(),
+        muted = scheme.onSurfaceVariant.rgb(),
+        link = scheme.primary.rgb(),
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +90,8 @@ fun MessageScreen(
     var more by rememberSaveable { mutableStateOf(false) }
     var saving by rememberSaveable { mutableStateOf<String?>(null) }
     val message = state.message
+    val colours = mailColours()
+    LaunchedEffect(colours) { viewModel.recolour(colours) }
     val save = rememberLauncherForActivityResult(CreateAnyDocument()) { uri ->
         val attachment = state.message?.attachments?.firstOrNull { it.id == saving }
         saving = null
@@ -187,6 +206,14 @@ fun MessageScreen(
                 val primary = MaterialTheme.colorScheme.primary
                 if (state.canReplyAll) {
                     CardRow("Reply to all", "", onClick = { done(false) { onReplyAll(message.id) } }, leading = { TintedIcon(BeIcons.Reply, primary) })
+                }
+                if (state.html != null && colours.dark) {
+                    CardRow(
+                        if (state.originalColours) "Dark colours" else "Original colours",
+                        "",
+                        onClick = { done(false) { viewModel.toggleOriginalColours() } },
+                        leading = { TintedIcon(BeIcons.Options, primary) },
+                    )
                 }
                 CardRow("Mark as unread", "", onClick = { done(true) { viewModel.markUnread() } }, leading = { TintedIcon(BeIcons.Inbox, primary) })
                 CardRow(

@@ -5,8 +5,10 @@
 //! the compiler checks that they stay the same as the engine's.
 
 mod calendar;
+mod colour;
 mod html;
 
+pub use colour::HtmlTheme;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -359,10 +361,11 @@ pub struct RenderedHtml {
 }
 
 /// Turns an untrusted mail body into a document that runs nothing and, unless
-/// `allow_remote`, loads nothing.
+/// `allow_remote`, loads nothing. With a `theme` it takes the app's colours; without, it
+/// lies on a white sheet as it was written.
 #[uniffi::export]
-pub fn render_html(html: String, allow_remote: bool) -> RenderedHtml {
-    html::render(&html, allow_remote)
+pub fn render_html(html: String, allow_remote: bool, theme: Option<HtmlTheme>) -> RenderedHtml {
+    html::render(&html, allow_remote, theme)
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]

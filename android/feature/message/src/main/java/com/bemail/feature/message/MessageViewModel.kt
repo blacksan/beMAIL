@@ -42,6 +42,7 @@ data class MessageState(
     /** The sanitised HTML body; null for a plain one. */
     val html: RenderedMail? = null,
     val showPictures: Boolean = false,
+    val originalColours: Boolean = false,
     val earlier: List<MessageRowModel> = emptyList(),
     val folders: List<Folder> = emptyList(),
     val inTrash: Boolean = false,
@@ -74,6 +75,7 @@ private data class Content(
     val conversation: List<MessageSummary> = emptyList(),
     val html: RenderedMail? = null,
     val showPictures: Boolean = false,
+    val originalColours: Boolean = false,
     val busy: String? = null,
     val confirmDelete: Boolean = false,
 )
@@ -87,6 +89,7 @@ class MessageViewModel(
     private val scope: CoroutineScope,
     private val renderer: HtmlRenderer? = null,
     private val attachments: AttachmentHandler? = null,
+    private var colours: MailColours? = null,
     private val renderOn: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val content = MutableStateFlow(Content())
@@ -115,6 +118,7 @@ class MessageViewModel(
             recipients = recipientsLine(message, account?.email.orEmpty()),
             html = c.html,
             showPictures = c.showPictures,
+            originalColours = c.originalColours,
             earlier = c.conversation.filter { it.id != id && it.sentAt < summary.sentAt }.map {
                 MessageRowModel(
                     it.id, it.from, it.subject, it.preview, listTime(it.sentAt, clock.instant(), clock.zone),
@@ -157,7 +161,8 @@ class MessageViewModel(
     private suspend fun render(message: MailMessage, allowRemote: Boolean): RenderedMail? {
         val html = message.bodyHtml ?: return null
         val renderer = renderer ?: return null
-        return withContext(renderOn) { renderer.render(html, allowRemote) }
+        val colours = colours.takeUnless { content.value.originalColours }
+        return withContext(renderOn) { renderer.render(html, allowRemote, colours) }
     }
 
     /** Takes in changes to the flags and the folder, keeping the body on screen. */
@@ -182,6 +187,27 @@ class MessageViewModel(
         viewModelScope.launch {
             val html = render(message, allowRemote = true)
             content.update { it.copy(html = html, showPictures = true) }
+        }
+    }
+
+    /** The app's theme changed while the message was open. */
+    fun recolour(new: MailColours) {
+        if (new == colours) return
+        colours = new
+        renderAgain()
+    }
+
+    /** Between the app's colours and those the mail was written with. */
+    fun toggleOriginalColours() {
+        content.update { it.copy(originalColours = !it.originalColours) }
+        renderAgain()
+    }
+
+    private fun renderAgain() {
+        val message = content.value.message ?: return
+        viewModelScope.launch {
+            val html = render(message, allowRemote = content.value.showPictures)
+            content.update { it.copy(html = html) }
         }
     }
 

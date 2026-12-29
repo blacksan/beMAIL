@@ -17,6 +17,7 @@ import com.bemail.core.engine.KeystoreSecrets
 import com.bemail.core.engine.MailEngine
 import com.bemail.core.engine.NativeTls
 import com.bemail.core.engine.ffi.MailCore
+import com.bemail.core.engine.ffi.HtmlTheme
 import com.bemail.core.engine.ffi.renderHtml
 import com.bemail.feature.message.HtmlRenderer
 import com.bemail.feature.message.RenderedMail
@@ -78,8 +79,11 @@ class AppContainer(context: Context) {
             staging = staging,
             accounts = EngineAccountManager(engine, engineDrafts, mailDir) { settings.settings.first().checkMinutes },
             attachments = Attachments(app, repository),
-            renderer = HtmlRenderer { html, remote ->
-                val rendered = renderHtml(html, remote)
+            renderer = HtmlRenderer { html, remote, colours ->
+                val theme = colours?.let {
+                    HtmlTheme(it.dark, it.background.toUInt(), it.text.toUInt(), it.muted.toUInt(), it.link.toUInt())
+                }
+                val rendered = renderHtml(html, remote, theme)
                 RenderedMail(rendered.document, rendered.blockedRemote)
             },
             updates = updater,
