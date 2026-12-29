@@ -1,6 +1,7 @@
-//! An in-memory [`MailService`] with made-up mail, for `--demo` and the tests. Nothing here
+//! An in-memory [`MailService`] with made-up mail and a calendar, for `--demo` and the tests. Nothing here
 //! connects anywhere, and nothing is kept after the app closes.
 
+mod calendar;
 mod data;
 #[cfg(test)]
 mod tests;
@@ -22,6 +23,8 @@ pub struct Options {
     pub beacon: String,
     pub empty: bool,
     pub offline: bool,
+    /// Starts with a calendar change the server did not take.
+    pub conflict: bool,
     /// Pretend the network takes this long.
     pub latency: Duration,
 }
@@ -52,6 +55,7 @@ struct State {
     #[cfg(test)]
     unavailable: std::collections::HashSet<MessageId>,
     listeners: Vec<async_channel::Sender<Event>>,
+    calendar: calendar::Calendars,
     next_id: i64,
     checked: bool,
 }
@@ -167,58 +171,49 @@ pub struct DemoService {
 
 impl crate::service::AppService for DemoService {
     fn calendars(&self) -> Result<Vec<CalendarInfo>> {
-        Ok(Vec::new())
+        Ok(self.cal_list())
     }
-    fn set_calendar_shown(&self, _calendar: CalendarId, _shown: bool) -> Result<()> {
-        Ok(())
+    fn set_calendar_shown(&self, calendar: CalendarId, shown: bool) -> Result<()> {
+        self.cal_set_shown(calendar, shown)
     }
-    fn set_default_calendar(&self, _calendar: CalendarId) -> Result<()> {
-        Ok(())
+    fn set_default_calendar(&self, calendar: CalendarId) -> Result<()> {
+        self.cal_set_default(calendar)
     }
-    fn calendar_state(&self, _account: AccountId) -> Result<CalendarState> {
-        Ok(CalendarState::NotFound)
+    fn calendar_state(&self, account: AccountId) -> Result<CalendarState> {
+        self.cal_state(account)
     }
-    fn calendar_url(&self, _account: AccountId) -> Result<Option<String>> {
-        Ok(None)
+    fn calendar_url(&self, account: AccountId) -> Result<Option<String>> {
+        Ok(self.cal_url(account))
     }
-    fn set_calendar_url(&self, _account: AccountId, _url: Option<String>) -> Result<()> {
-        Ok(())
+    fn set_calendar_url(&self, account: AccountId, url: Option<String>) -> Result<()> {
+        self.cal_set_url(account, url)
     }
-    fn set_calendar_enabled(&self, _account: AccountId, _enabled: bool) -> Result<()> {
-        Ok(())
+    fn set_calendar_enabled(&self, account: AccountId, enabled: bool) -> Result<()> {
+        self.cal_set_enabled(account, enabled)
     }
-    fn refresh_calendars(&self, _limit: Duration) -> Result<bool> {
-        Ok(true)
+    fn refresh_calendars(&self, _: Duration) -> Result<bool> {
+        Ok(self.cal_refresh())
     }
-    fn occurrences(
-        &self,
-        _from: Timestamp,
-        _to: Timestamp,
-        _zone: &str,
-    ) -> Result<Vec<Occurrence>> {
-        Ok(Vec::new())
+    fn occurrences(&self, from: Timestamp, to: Timestamp, zone: &str) -> Result<Vec<Occurrence>> {
+        Ok(self.cal_occurrences(from, to, zone))
     }
-    fn event_detail(&self, _event: EventId, _occurrence: i64, _zone: &str) -> Result<EventDetail> {
-        Err(Error::NotFound)
+    fn event_detail(&self, event: EventId, occurrence: i64, zone: &str) -> Result<EventDetail> {
+        self.cal_detail(event, occurrence, zone)
     }
-    fn save_event(&self, _draft: EventDraft, _scope: EditScope) -> Result<EventId> {
-        Err(Error::NotFound)
+    fn save_event(&self, draft: EventDraft, scope: EditScope) -> Result<EventId> {
+        self.cal_save(draft, scope)
     }
-    fn delete_event(&self, _event: EventId, _occurrence: i64, _scope: EditScope) -> Result<()> {
-        Ok(())
+    fn delete_event(&self, event: EventId, occurrence: i64, scope: EditScope) -> Result<()> {
+        self.cal_delete(event, occurrence, scope)
     }
-    fn event_reminders(
-        &self,
-        _from: Timestamp,
-        _to: Timestamp,
-        _zone: &str,
-    ) -> Result<Vec<Reminder>> {
-        Ok(Vec::new())
+    fn event_reminders(&self, from: Timestamp, to: Timestamp, zone: &str) -> Result<Vec<Reminder>> {
+        Ok(self.cal_reminders(from, to, zone))
     }
     fn calendar_conflicts(&self) -> Result<Vec<CalendarConflict>> {
-        Ok(Vec::new())
+        Ok(self.cal_conflicts())
     }
-    fn dismiss_calendar_conflict(&self, _conflict: ConflictId) -> Result<()> {
+    fn dismiss_calendar_conflict(&self, conflict: ConflictId) -> Result<()> {
+        self.cal_dismiss(conflict);
         Ok(())
     }
     fn draft_error(&self, id: DraftId) -> Result<Option<String>> {
@@ -522,7 +517,9 @@ impl MailService for DemoService {
         state.messages.retain(|_, m| m.message.row.account != id);
         state.drafts.retain(|_, d| d.account != id);
         state.queued.retain(|_, q| q.draft.account != id);
+        state.calendar.remove_account(id);
         state.emit(Event::AccountsChanged);
+        state.emit(Event::CalendarChanged);
         state.emit(Event::MailChanged {
             account: id,
             new: Vec::new(),
