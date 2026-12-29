@@ -5,10 +5,9 @@
 //! the compiler checks that they stay the same as the engine's.
 
 mod calendar;
-mod colour;
 mod html;
 
-pub use colour::HtmlTheme;
+pub use bemail_engine::colour::HtmlTheme;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -350,6 +349,16 @@ pub enum MailEvent {
         subject: String,
         text: String,
     },
+}
+
+/// The colours of the page a mail is shown on, as `0xRRGGBB`.
+#[uniffi::remote(Record)]
+pub struct HtmlTheme {
+    pub dark: bool,
+    pub background: u32,
+    pub text: u32,
+    pub muted: u32,
+    pub link: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]

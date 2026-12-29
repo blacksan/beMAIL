@@ -10,6 +10,7 @@ LINES = {
     "line-x": "M6 6l12 12M18 6L6 18",
     "line-check": "M5 12.5l4.5 4.5L19 7.5",
     "line-list": "M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01",
+    "line-more": "M5 12h.01M12 12h.01M19 12h.01",
     "caption-min": "M4 12h16",
     "caption-max": "M5 5h14v14H5z",
     "caption-close": "M5 5l14 14M19 5L5 19",

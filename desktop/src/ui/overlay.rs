@@ -24,6 +24,8 @@ pub enum MenuAction {
     Read(bool),
     Star,
     MoveMenu,
+    /// Between the app's dark colours and those the mail was written with.
+    SwitchColours,
     Folder(FolderId),
     Role(FolderRole),
     Delete,
@@ -201,10 +203,7 @@ impl Mail {
             self.open_menu(at, items, window, cx);
             return;
         }
-        let unread = self
-            .pages
-            .rows()
-            .any(|r| self.selection.contains(r.id) && r.unread);
+        let unread = self.any_unread();
         let item = |label: &str, icon, action| MenuItem {
             label: label.to_string().into(),
             icon,
@@ -235,6 +234,57 @@ impl Mail {
             item("Spam", "spam", MenuAction::Role(FolderRole::Spam)),
             item("Delete", "trash", MenuAction::Delete),
         ]);
+        if !many && self.message.as_ref().is_some_and(|m| m.row.id == id) {
+            items.extend(self.colours_item());
+        }
+        self.open_menu(at, items, window, cx);
+    }
+
+    fn any_unread(&self) -> bool {
+        self.pages
+            .rows()
+            .any(|r| self.selection.contains(r.id) && r.unread)
+    }
+
+    /// For an HTML mail in the dark theme.
+    fn colours_item(&self) -> Option<MenuItem> {
+        let open = self.message.as_ref()?.row.id;
+        self.can_switch_colours().then(|| MenuItem {
+            label: if self.original_colours.contains(&open) {
+                "Dark colours".into()
+            } else {
+                "Original colours".into()
+            },
+            icon: "options",
+            action: MenuAction::SwitchColours,
+        })
+    }
+
+    /// What the reader's bar has no button for.
+    pub fn open_more_menu(
+        &mut self,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let unread = self.any_unread();
+        let mut items = vec![
+            MenuItem {
+                label: "Reply to all".into(),
+                icon: "reply",
+                action: MenuAction::ReplyAll,
+            },
+            MenuItem {
+                label: if unread {
+                    "Mark as read".into()
+                } else {
+                    "Mark as unread".into()
+                },
+                icon: "check",
+                action: MenuAction::Read(unread),
+            },
+        ];
+        items.extend(self.colours_item());
         self.open_menu(at, items, window, cx);
     }
 
@@ -360,6 +410,7 @@ impl Mail {
             }
             MenuAction::Star => self.toggle_star(cx),
             MenuAction::MoveMenu => self.open_move_menu(at, window, cx),
+            MenuAction::SwitchColours => self.toggle_original_colours(window, cx),
             MenuAction::Chip(id) => self.set_chip(super::Chip::Account(id), cx),
             MenuAction::Folder(folder) => {
                 let ids = self.selected_ids();

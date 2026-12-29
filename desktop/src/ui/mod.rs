@@ -21,10 +21,11 @@ pub mod showcase;
 mod tests;
 pub mod widgets;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use bemail_engine::colour::HtmlTheme;
 use bemail_engine::{
     Account, AccountId, AttachmentId, Counts, Draft, DraftId, Event, Folder, FolderId, FolderRole,
     Message, MessageId, MessageRow, Query, Scope, SyncState,
@@ -277,7 +278,7 @@ pub struct Mail {
     /// Windows layout: the folder pane beside the rail.
     pub folder_pane: bool,
     /// Accounts whose Sent, Spam and Trash are unfolded in the sidebar.
-    pub expanded: std::collections::HashSet<AccountId>,
+    pub expanded: HashSet<AccountId>,
     pub ids: Arc<Vec<MessageId>>,
     pub pages: Pages<MessageRow>,
     view_generation: u64,
@@ -292,6 +293,16 @@ pub struct Mail {
     pub conversation: Vec<MessageRow>,
     pub content: Content,
     open_generation: u64,
+    /// Messages shown with the colours they were written in, until the app is closed.
+    pub original_colours: HashSet<MessageId>,
+    /// The open message may load its pictures.
+    remote_shown: bool,
+    /// Counts the pages handed to the web view or being made for it.
+    page_generation: u64,
+    /// The web view has the page, and no longer the one before it.
+    page_ready: bool,
+    #[cfg(test)]
+    pub last_document: String,
     /// The row of a message whose text could not be fetched, and why.
     pub missing: Option<(MessageRow, String)>,
     /// Why the open outbox message is still waiting.
@@ -463,6 +474,12 @@ impl Mail {
             conversation: Vec::new(),
             content: Content::Text,
             open_generation: 0,
+            original_colours: HashSet::new(),
+            remote_shown: false,
+            page_generation: 0,
+            page_ready: false,
+            #[cfg(test)]
+            last_document: String::new(),
             missing: None,
             waiting_error: None,
             previews: HashMap::new(),
@@ -541,6 +558,7 @@ impl Mail {
                     .update(cx, |composer, cx| composer.set_theme(theme, cx))
                     .ok();
             }
+            self.render_again(window, cx);
         }
         cx.notify();
     }
@@ -893,6 +911,7 @@ impl Mail {
         let service = self.service.clone();
         let header = self.service.clone();
         let allow_remote = self.settings.show_remote_images;
+        let look = self.mail_look(id);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let loaded = service::network(service, cx, move |s| {
@@ -916,7 +935,7 @@ impl Mail {
                         .background_executor()
                         .spawn(async move {
                             let prepared = message.html.as_deref().map(|source| {
-                                html::prepare(source, &message.row.subject, allow_remote)
+                                html::prepare(source, &message.row.subject, allow_remote, look)
                             });
                             (message, prepared)
                         })
@@ -939,7 +958,12 @@ impl Mail {
                 match loaded {
                     Ok((message, conversation, prepared, waiting)) => {
                         this.waiting_error = waiting;
+                        this.remote_shown = allow_remote;
                         this.show_message(message, conversation, prepared, window, cx);
+                        // The theme changed in the meantime.
+                        if look != this.mail_look(id) {
+                            this.render_again(window, cx);
+                        }
                     }
                     Err((error, row)) => {
                         this.content = Content::Failed(error.to_string());
@@ -1135,11 +1159,104 @@ impl Mail {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.page_generation += 1;
         self.content = match self.load_into_webview(&document, window, cx) {
-            Ok(()) => Content::Web { blocked_remote },
+            Ok(()) => {
+                self.await_page(cx);
+                Content::Web { blocked_remote }
+            }
             Err(reason) => Content::Fallback { reason },
         };
+        #[cfg(test)]
+        {
+            self.last_document = document;
+        }
         cx.notify();
+    }
+
+    /// Keeps the web view away until it has the new page, so that neither the old one nor
+    /// an empty one flashes by. Not for long: pictures from the network can take a while.
+    fn await_page(&mut self, cx: &mut Context<Self>) {
+        self.page_ready = false;
+        self.show_page_in(400, cx);
+    }
+
+    fn show_page_in(&self, milliseconds: u64, cx: &mut Context<Self>) {
+        let generation = self.page_generation;
+        let pause = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(milliseconds));
+        cx.spawn(async move |this, cx| {
+            pause.await;
+            this.update(cx, |this, cx| {
+                if generation == this.page_generation && !this.page_ready {
+                    this.page_ready = true;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The colours a message is shown in; `None` for those it was written with.
+    fn mail_look(&self, id: MessageId) -> Option<HtmlTheme> {
+        // A light page is what mails are written for: there is nothing to go back to.
+        let original = self.theme.dark && self.original_colours.contains(&id);
+        (!original).then(|| self.theme.mail())
+    }
+
+    /// The colour under the open HTML mail.
+    fn sheet_colour(&self) -> u32 {
+        let id = self.message.as_ref().map(|m| m.row.id);
+        id.map_or(Some(self.theme.mail()), |id| self.mail_look(id))
+            .map_or(0xff_ffff, |look| look.background)
+    }
+
+    /// Whether the open message can switch between the app's dark colours and its own.
+    pub fn can_switch_colours(&self) -> bool {
+        self.theme.dark && self.message.as_ref().is_some_and(|m| m.html.is_some())
+    }
+
+    pub fn toggle_original_colours(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.message.as_ref().map(|m| m.row.id) else {
+            return;
+        };
+        if !self.original_colours.remove(&id) {
+            self.original_colours.insert(id);
+        }
+        self.render_again(window, cx);
+    }
+
+    /// Makes the page of the open HTML mail anew: other colours, or its pictures too.
+    fn render_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(message) = self.message.clone().filter(|m| m.html.is_some()) else {
+            return;
+        };
+        self.page_generation += 1;
+        // The page on screen has the old colours.
+        self.page_ready = false;
+        let (opened, page) = (self.open_generation, self.page_generation);
+        let (look, allow_remote) = (self.mail_look(message.row.id), self.remote_shown);
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let prepared = cx
+                .background_executor()
+                .spawn(async move {
+                    let source = message.html.as_deref().unwrap_or_default();
+                    html::prepare(source, &message.row.subject, allow_remote, look)
+                })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                if opened == this.open_generation && page == this.page_generation {
+                    // What is still left out once pictures are allowed stays out.
+                    let blocked = prepared.blocked_remote && !allow_remote;
+                    this.show_document(prepared.document, blocked, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Starts the web engine before the first HTML mail needs it. It holds the UI thread,
@@ -1164,6 +1281,7 @@ impl Mail {
         webview::create(
             self.web_events.clone(),
             &self.data_dir.join("webview"),
+            self.sheet_colour(),
             window,
             cx,
         )
@@ -1191,7 +1309,10 @@ impl Mail {
                 view
             }
         };
+        let background = webview::rgba(self.sheet_colour());
         view.update(cx, |view, _| {
+            // Only the moment before the page is painted depends on it.
+            let _ = view.raw().set_background_color(background);
             view.raw()
                 .load_html(document)
                 .map_err(|error| format!("page failed to load: {error}"))
@@ -1214,40 +1335,36 @@ impl Mail {
             && matches!(self.content, Content::Web { .. })
     }
 
+    /// Wanted, and holding the right page.
+    pub fn web_shown(&self) -> bool {
+        self.web_wanted() && self.page_ready
+    }
+
     fn sync_webview(&mut self, cx: &mut Context<Self>) {
         let wanted = self.web_wanted();
-        if let Some(view) = &self.webview
-            && view.read(cx).visible() != wanted
-        {
+        let Some(view) = &self.webview else {
+            return;
+        };
+        if view.read(cx).visible() != wanted {
             view.update(cx, |view, _| if wanted { view.show() } else { view.hide() });
+        }
+        if wanted && !self.page_ready {
+            // A hidden view paints nothing, so it would come back with the page before. It
+            // gets the new one outside the window; laying it out brings it back in.
+            view.update(cx, |view, _| {
+                let mut size = view.bounds().size;
+                if size.width <= px(0.) || size.height <= px(0.) {
+                    size = gpui_kit::size(px(640.), px(420.));
+                }
+                let away = gpui_kit::Bounds::new(gpui_kit::point(px(-10_000.), px(0.)), size);
+                let _ = view.set_geometry(away, away);
+            });
         }
     }
 
     pub fn show_remote_images(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(message) = self.message.clone() else {
-            return;
-        };
-        let generation = self.open_generation;
-        cx.spawn_in(window, async move |this, cx| {
-            let prepared = cx
-                .background_executor()
-                .spawn(async move {
-                    message
-                        .html
-                        .as_deref()
-                        .map(|source| html::prepare(source, &message.row.subject, true))
-                })
-                .await;
-            this.update_in(cx, |this, window, cx| {
-                if let Some(prepared) = prepared
-                    && generation == this.open_generation
-                {
-                    this.show_document(prepared.document, false, window, cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
+        self.remote_shown = true;
+        self.render_again(window, cx);
     }
 
     fn web_event(&mut self, event: WebEvent, cx: &mut Context<Self>) {
@@ -1255,6 +1372,10 @@ impl Mail {
             && self.external
         {
             self.open_link(url, cx);
+        }
+        if event == WebEvent::Loaded && !self.page_ready {
+            // A moment more to paint what has been loaded.
+            self.show_page_in(40, cx);
         }
         self.web_log.push(event);
     }

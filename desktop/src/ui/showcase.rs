@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, Window, point, px};
 
-use super::Mail;
+use super::{Content, Mail};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -18,6 +18,10 @@ pub enum Part {
     Calendars,
     /// The editor with people offered for what is typed.
     Suggestions,
+    /// The open mail in the colours it was written with.
+    OriginalColours,
+    /// The reader's menu.
+    MailMenu,
 }
 
 impl Part {
@@ -29,6 +33,8 @@ impl Part {
             "event-form" => Self::EventForm,
             "calendars" => Self::Calendars,
             "suggestions" => Self::Suggestions,
+            "original-colours" => Self::OriginalColours,
+            "mail-menu" => Self::MailMenu,
             _ => return None,
         })
     }
@@ -48,6 +54,10 @@ impl Mail {
         }
         if part == Part::Suggestions {
             self.show_suggestions(window, cx);
+            return;
+        }
+        if matches!(part, Part::OriginalColours | Part::MailMenu) {
+            self.show_mail_part(part, window, cx);
             return;
         }
         self.show_calendar(window, cx);
@@ -79,7 +89,7 @@ impl Mail {
                             calendar.open(event.event, event.occurrence, window, cx);
                         }
                     }
-                    Part::Calendar | Part::Calendars | Part::Suggestions => {}
+                    _ => {}
                 })
                 .ok();
         })
@@ -111,6 +121,39 @@ impl Mail {
                     .timer(Duration::from_millis(20))
                     .await;
             }
+        })
+        .detach();
+    }
+
+    fn show_mail_part(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            for _ in 0..500 {
+                let ready = this.read_with(cx, |this, _| {
+                    let waiting = match this.content {
+                        Content::Web { .. } => !this.web_shown(),
+                        _ => matches!(this.content, Content::Loading),
+                    };
+                    this.can_switch_colours() && !waiting
+                });
+                if ready.unwrap_or(true) {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            }
+            // Laid out as well, or the menu does not know what it has to keep off.
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            this.update_in(cx, |this, window, cx| match part {
+                Part::OriginalColours => this.toggle_original_colours(window, cx),
+                _ => {
+                    let at = point(window.viewport_size().width - px(60.), px(100.));
+                    this.open_more_menu(at, window, cx)
+                }
+            })
+            .ok();
         })
         .detach();
     }

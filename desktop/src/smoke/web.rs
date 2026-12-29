@@ -87,8 +87,8 @@ pub(super) async fn check(
     plain: MessageId,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    if samples.len() < 4 {
-        bail!("expected 4 HTML samples, found {}", samples.len());
+    if samples.len() < 5 {
+        bail!("expected 5 HTML samples, found {}", samples.len());
     }
 
     let mut hostile_app = None;

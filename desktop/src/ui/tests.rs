@@ -12,7 +12,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, WindowOptions};
 use super::{Config, Layout, Mail, Overlay, Screen, View, bind_keys};
 use crate::demo::{DemoService, Options};
 use crate::service::AppService as _;
-use crate::settings::Settings;
+use crate::settings::{Settings, ThemeChoice};
 use crate::transfer::Code;
 
 pub(super) struct App {
@@ -554,6 +554,105 @@ fn settings_list_the_calendars_and_keep_up(cx: &mut TestAppContext) {
         assert!(start.elapsed() < Duration::from_secs(10), "no address");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Opens the demo mail built from style blocks.
+fn open_styled(cx: &mut TestAppContext, app: &App) -> i64 {
+    app.wait(cx, "first message", |m| m.message.is_some());
+    let query = app.mail.read_with(cx, |m, cx| bemail_engine::Query {
+        search: "style blocks".into(),
+        ..m.query(cx)
+    });
+    let id = app.service.list(&query).expect("list")[0];
+    app.update(cx, |m, window, cx| {
+        m.selection.click(&[id], id, crate::selection::Click::One);
+        m.open(id, window, cx);
+    });
+    app.wait(cx, "the styled mail", |m| {
+        m.message.as_ref().is_some_and(|x| x.row.id == id)
+    });
+    id
+}
+
+const DARK_CARD: &str = "html{background:#12172a;";
+
+#[gpui_kit::test]
+fn html_mail_follows_the_theme_and_the_choice_for_one_message(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.update(cx, |m, window, cx| {
+        m.set_theme_choice(ThemeChoice::Dark, window, cx)
+    });
+    let id = open_styled(cx, &app);
+    app.wait(cx, "dark page", |m| m.last_document.contains(DARK_CARD));
+
+    app.update(cx, |m, window, cx| {
+        assert!(m.can_switch_colours());
+        m.toggle_original_colours(window, cx);
+    });
+    app.wait(cx, "original page", |m| {
+        m.last_document.contains("html{background:#fff;")
+    });
+    // Another theme does not touch the choice, and a light one has no use for it.
+    app.update(cx, |m, window, cx| {
+        m.set_theme_choice(ThemeChoice::Light, window, cx);
+        assert!(!m.can_switch_colours());
+    });
+    app.wait(cx, "light page", |m| {
+        m.last_document
+            .contains("html{background:#ffffff;color:#151a2e;color-scheme:light")
+    });
+    app.update(cx, |m, window, cx| {
+        m.set_theme_choice(ThemeChoice::Dark, window, cx);
+        assert!(m.original_colours.contains(&id));
+        m.toggle_original_colours(window, cx);
+    });
+    app.wait(cx, "dark page again", |m| {
+        m.last_document.contains(DARK_CARD)
+    });
+}
+
+#[gpui_kit::test]
+fn a_quote_never_carries_the_changed_colours(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.update(cx, |m, window, cx| {
+        m.set_theme_choice(ThemeChoice::Dark, window, cx)
+    });
+    let id = open_styled(cx, &app);
+    let original = app.service.message(id).expect("message").html;
+    app.update(cx, |m, _, _| {
+        let open = m.message.as_ref().expect("open");
+        assert_eq!(open.html, original);
+        let quote = crate::mail::Quote::reply(open, "then").html();
+        assert!(!quote.contains("#12172a") && !quote.contains("Outfit"));
+    });
+}
+
+#[gpui_kit::test]
+fn the_readers_menu_offers_original_colours_in_the_dark_only(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    let offered = |m: &Mail| match &m.overlay {
+        Some(Overlay::Menu { items, .. }) => items.last().expect("item").label.to_string(),
+        _ => panic!("no menu"),
+    };
+    let at = gpui_kit::point(gpui_kit::px(100.), gpui_kit::px(100.));
+    app.update(cx, |m, window, cx| {
+        m.set_theme_choice(ThemeChoice::Light, window, cx)
+    });
+    let id = open_styled(cx, &app);
+    app.update(cx, |m, window, cx| {
+        m.open_more_menu(at, window, cx);
+        assert_eq!(offered(m), "Mark as unread");
+        m.set_theme_choice(ThemeChoice::Dark, window, cx);
+        m.open_more_menu(at, window, cx);
+        assert_eq!(offered(m), "Original colours");
+    });
+    // From the keyboard: the last item is one step up.
+    cx.simulate_keystrokes(app.window, "up enter");
+    app.update(cx, |m, window, cx| {
+        assert!(m.original_colours.contains(&id));
+        m.open_more_menu(at, window, cx);
+        assert_eq!(offered(m), "Dark colours");
+    });
 }
 
 /// The calendar with the form for a new event, and something typed in it.

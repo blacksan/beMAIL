@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ammonia::{Builder, UrlRelative};
+use bemail_engine::colour::{HtmlTheme, Role, split};
+use bemail_engine::fit::{WIDE, WIDE_CELL, is_cell, is_plain, pixels};
 
 use crate::RenderedHtml;
-use crate::colour::{HtmlTheme, Role, split};
 
 fn csp(allow_remote: bool) -> String {
     let images = if allow_remote {
@@ -34,20 +35,6 @@ where
     rule
 }
 
-/// Wider than this, a fixed width was meant for a desktop.
-const WIDE: f64 = 300.0;
-/// A cell's own width holds its table open, so several of these are too wide together.
-const WIDE_CELL: f64 = 150.0;
-
-fn pixels(width: &str) -> Option<f64> {
-    let text = width.trim().trim_end_matches("!important").trim_end();
-    text.strip_suffix("px").unwrap_or(text).trim().parse().ok()
-}
-
-fn is_cell(element: &str) -> bool {
-    matches!(element, "td" | "th")
-}
-
 /// A `width` attribute that lets the mail shrink to the screen; `None` drops it.
 fn fluid_width<'a>(element: &str, value: &'a str) -> Option<&'a str> {
     match pixels(value) {
@@ -55,32 +42,6 @@ fn fluid_width<'a>(element: &str, value: &'a str) -> Option<&'a str> {
         Some(w) if w > WIDE => Some("100%"),
         _ => Some(value),
     }
-}
-
-/// Whether a font is an ordinary one without serifs, which the app's own can stand in for.
-fn is_plain(family: &str) -> bool {
-    let family = family.to_ascii_lowercase().replace("sans-serif", "");
-    ![
-        "serif",
-        "mono",
-        "courier",
-        "consolas",
-        "menlo",
-        "georgia",
-        "times",
-        "garamond",
-        "cambria",
-        "palatino",
-        "symbol",
-        "wingdings",
-        "webdings",
-        "cursive",
-        "fantasy",
-        "inherit",
-        "emoji",
-    ]
-    .iter()
-    .any(|f| family.contains(f))
 }
 
 /// The same for a `style`: what was fixed becomes the most it may be. With `own_font`,
@@ -328,12 +289,6 @@ mod tests {
 
     #[test]
     fn ordinary_fonts_give_way_to_the_apps() {
-        for font in ["Arial, sans-serif", "'Calibri'", "Helvetica Neue,Verdana"] {
-            assert!(is_plain(font), "{font}");
-        }
-        for font in ["Georgia, serif", "'Courier New', monospace", "Wingdings"] {
-            assert!(!is_plain(font), "{font}");
-        }
         let style = "font-family:Arial;color:red";
         assert_eq!(fluid_style("p", style, true), "color:red");
         assert_eq!(fluid_style("p", style, false), style);

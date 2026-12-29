@@ -13,6 +13,7 @@ use gpui_kit::{AnyWindowHandle, App, AsyncApp, Context, Entity, ScrollStrategy, 
 use serde::Serialize;
 
 use crate::demo;
+use crate::settings::ThemeChoice;
 use crate::ui::showcase::Part;
 use crate::ui::{Content, Mail, Screen};
 use listener::Listener;
@@ -151,6 +152,13 @@ impl Driver {
             window.refresh();
         })?;
         Ok(rx.recv().await?)
+    }
+
+    async fn wait_for_web(&self, cx: &mut AsyncApp, what: &str) -> Result<()> {
+        self.wait(cx, what, |m, cx| {
+            m.web_shown() && m.webview.as_ref().is_some_and(|w| w.read(cx).visible())
+        })
+        .await
     }
 
     fn web_visible(&self, cx: &mut AsyncApp) -> Result<bool> {
@@ -295,12 +303,33 @@ async fn overlays(driver: &Driver, report: &mut Report, cx: &mut AsyncApp) -> Re
     })??;
     let id = id.ok_or_else(|| anyhow!("no HTML message"))?;
     driver.open(cx, id).await?;
-    driver.next_frame(cx).await?;
-    if !driver.web_visible(cx)? {
-        report
-            .failures
-            .push("the web view is not shown for HTML mail".into());
+    driver.wait_for_web(cx, "HTML mail in the web view").await?;
+
+    // Colours change on the open message, with the web view away until the page is made.
+    let dark = driver.update(cx, |m, _, _| m.theme.dark)?;
+    for theme in [ThemeChoice::Dark, ThemeChoice::Light] {
+        driver.update(cx, |m, window, cx| m.set_theme_choice(theme, window, cx))?;
+        driver.wait_for_web(cx, "the mail in the new theme").await?;
     }
+    driver.update(cx, |m, window, cx| {
+        m.set_theme_choice(ThemeChoice::Dark, window, cx);
+        m.toggle_original_colours(window, cx);
+    })?;
+    driver
+        .wait_for_web(cx, "the mail in its original colours")
+        .await?;
+    driver.update(cx, |m, window, cx| {
+        m.toggle_original_colours(window, cx);
+        let before = if dark {
+            ThemeChoice::Dark
+        } else {
+            ThemeChoice::Light
+        };
+        m.set_theme_choice(before, window, cx);
+    })?;
+    driver
+        .wait_for_web(cx, "the mail in the app's colours")
+        .await?;
 
     driver.update(cx, |m, window, cx| {
         // Over the middle of the page, so the menu cannot keep off it.

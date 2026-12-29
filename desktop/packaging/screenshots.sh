@@ -46,6 +46,12 @@ shot() {
 shot inbox-dark --theme dark
 shot inbox-light --theme light
 shot html-mail --theme dark --search newsletter
+shot html-mail-light --theme light --search newsletter
+shot html-styled-dark --theme dark --search "style blocks"
+shot html-styled-light --theme light --search "style blocks"
+shot html-original --theme dark --search "style blocks" --show original-colours
+shot html-menu --theme dark --search "20-1187" --show mail-menu
+shot html-plain-light --theme light --search "20-1187"
 shot phone-dark --theme dark --phone
 shot phone-light --theme light --phone
 shot calendar-dark --theme dark --show calendar
