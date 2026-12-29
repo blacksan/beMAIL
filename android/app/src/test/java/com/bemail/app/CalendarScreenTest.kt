@@ -122,7 +122,7 @@ class CalendarScreenTest {
         show(InboxKey, CalendarKey)
         tap("Show one week")
         compose.onNodeWithTag("weekGrid").assertIsDisplayed()
-        compose.onNodeWithContentDescription("8 December 2026", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("15 December 2026", substring = true).assertDoesNotExist()
         picture("calendar_week")
         compose.onNodeWithTag("weekGrid").performTouchInput { swipeLeft() }
         compose.waitForIdle()
@@ -161,7 +161,9 @@ class CalendarScreenTest {
         tapText("1 change was not saved")
         picture("calendar_conflict")
         tapText("Use mine")
-        assertEquals(1, calendar.saved.size)
+        // It repeats, and the conflict does not say how much of it was changed.
+        tapText("All of them")
+        assertEquals(listOf(EditScope.ALL), calendar.saved.map { it.second })
         assertTrue(calendar.conflictList.isEmpty())
     }
 

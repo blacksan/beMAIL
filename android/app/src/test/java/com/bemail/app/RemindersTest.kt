@@ -1,5 +1,6 @@
 package com.bemail.app
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
 import android.app.NotificationManager
@@ -17,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -45,6 +47,9 @@ class RemindersTest {
     private val shown get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
 
     private val alarms get() = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
+
+    @Before
+    fun allow() = shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
     @Test
     fun whatIsDueRingsOnceAndTheNextIsSet() {
