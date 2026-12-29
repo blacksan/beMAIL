@@ -89,6 +89,7 @@ import com.bemail.feature.inbox.MailListViewModel
 import com.bemail.feature.inbox.StarredScreen
 import com.bemail.feature.message.MessageScreen
 import com.bemail.feature.message.MessageViewModel
+import com.bemail.feature.message.mailColours
 import com.bemail.feature.settings.MoreScreen
 import com.bemail.feature.settings.SettingsViewModel
 import com.bemail.feature.transfer.ImportScreen
@@ -460,9 +461,10 @@ private fun Message(
     push: (NavKey) -> Unit,
     onOpen: (String) -> Unit = { push(MessageKey(it)) },
 ) {
+    val colours = mailColours()
     MessageScreen(
         viewModel = viewModel(key = "message-$id") {
-            MessageViewModel(id, env.mail, env.clock, env.messenger, env.scope, env.renderer, env.attachments)
+            MessageViewModel(id, env.mail, env.clock, env.messenger, env.scope, env.renderer, env.attachments, colours)
         },
         onBack = onBack,
         onReply = { push(ComposeKey(ComposeMode.REPLY, it)) },

@@ -73,7 +73,7 @@ class CalendarScreenTest {
             SampleMailRepository(clock, scope, drafts), drafts, InMemorySettingsRepository(), clock, Messenger(), scope,
             NoFiles, NoAccounts,
             attachments = null,
-            renderer = { html, _ -> RenderedMail(html, false) },
+            renderer = { html, _, _ -> RenderedMail(html, false) },
             updates = FakeUpdates(),
             calendar = repository,
             zone = MutableStateFlow(NAIROBI),
