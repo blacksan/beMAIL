@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod accountform;
+mod calendar_view;
 mod css;
 mod demo;
 mod format;
