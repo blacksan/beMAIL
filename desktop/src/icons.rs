@@ -43,6 +43,7 @@ assets!(
     "case",
     "downloads",
     "history",
+    "globe",
     "about",
     "qr",
     "line-search",
