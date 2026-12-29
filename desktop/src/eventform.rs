@@ -116,10 +116,6 @@ pub fn long_day(day: Date, today: Date) -> String {
     day.strftime(format).to_string()
 }
 
-pub fn full_date(day: Date) -> String {
-    day.strftime("%-d %B %Y").to_string()
-}
-
 /// A date as its field shows it, which [`parse_date`] reads back.
 pub fn date_text(day: Date) -> String {
     day.strftime("%a %-d %b %Y").to_string()

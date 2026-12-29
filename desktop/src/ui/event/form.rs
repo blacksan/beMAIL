@@ -142,8 +142,8 @@ impl Typed {
 
 /// A text field and what the form last put in it: a field that still holds that was not
 /// touched, whatever the field itself made of the text.
-struct Field<S> {
-    input: Entity<S>,
+pub(super) struct Field<S> {
+    pub input: Entity<S>,
     shown: SharedString,
 }
 
@@ -160,12 +160,12 @@ pub(super) struct Editor {
     pub scope: EditScope,
     title: Field<InputState>,
     location: Field<InputState>,
-    notes: Field<TextareaState>,
+    pub notes: Field<TextareaState>,
     /// In the order of [`Typed::ALL`].
     typed: Vec<Field<InputState>>,
     typed_errors: [Option<&'static str>; Typed::ALL.len()],
     /// From the last try to save.
-    problems: Problems,
+    pub problems: Problems,
     pub picker: Option<Picker>,
     choosing_calendar: bool,
     _subscriptions: Vec<Subscription>,
@@ -188,6 +188,11 @@ impl Editor {
             form.notes = notes.to_string();
         }
         form
+    }
+
+    #[cfg(test)]
+    pub fn input(&self, field: Typed) -> Entity<InputState> {
+        self.typed[field as usize].input.clone()
     }
 
     fn only_this(&self) -> bool {
@@ -281,7 +286,7 @@ impl Editor {
         read && self.problems == Problems::default()
     }
 
-    fn error_at(&self, field: Typed) -> Option<&'static str> {
+    pub fn error_at(&self, field: Typed) -> Option<&'static str> {
         self.typed_errors[field as usize].or(match field {
             Typed::EndDay if self.form.all_day => self.problems.end,
             Typed::EndTime if !self.form.all_day => self.problems.end,
@@ -423,7 +428,7 @@ impl EventPane {
     }
 
     /// Changes the form from a button or an arrow key, after reading what was typed.
-    fn change(
+    pub(super) fn change(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -454,7 +459,12 @@ impl EventPane {
 
     // ---- the small month ----
 
-    fn open_picker(&mut self, field: Typed, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_picker(
+        &mut self,
+        field: Typed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.commit(field, window, cx);
         if let Some(editor) = &mut self.editor {
             let day = field.day(&editor.form);

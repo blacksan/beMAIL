@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use super::{Dialog, EventPane, Shown};
-use crate::eventform::{delete_question, full_date, links, reminder_label, to_date, when_text};
+use crate::eventform::{delete_question, links, reminder_label, when_text};
 use crate::theme::{Theme, hex};
 use crate::ui::widgets::{
     Kind, MEDIUM, SEMIBOLD, avatar, bar, button, card, disc, icon_button, pill, rule, tag,
@@ -21,7 +21,7 @@ const NOTES_LIMIT: usize = 50_000;
 
 /// What a dialog's button does.
 #[derive(Clone, Copy)]
-enum Act {
+pub(super) enum Act {
     Dismiss,
     Edit(EditScope),
     Delete(EditScope),
@@ -339,13 +339,8 @@ impl EventPane {
             rows.push(fact(&t, "history", label, "Reminder"));
         }
         if !detail.repeat_text.is_empty() {
-            let until = detail.draft.repeat.until;
-            rows.push(fact(
-                &t,
-                "sync",
-                detail.repeat_text.clone(),
-                until.map_or_else(String::new, |d| format!("Until {}", full_date(to_date(d)))),
-            ));
+            // The words name the last day too.
+            rows.push(fact(&t, "sync", detail.repeat_text.clone(), "Repeat"));
         }
         rows.push(fact(
             &t,
@@ -392,7 +387,7 @@ impl EventPane {
         )
     }
 
-    fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         let leaving = self.leaving;
         self.dismiss(window, cx);
         match act {
