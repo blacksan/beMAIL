@@ -15,8 +15,8 @@ pub type ConflictId = i64;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CalendarDate {
     pub year: i32,
-    pub month: u8,
-    pub day: u8,
+    pub month: u32,
+    pub day: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,7 +97,7 @@ pub struct Repeat {
     /// Every how many days, weeks, months or years; 0 counts as 1.
     pub interval: u32,
     /// Weekly only: 1 = Monday to 7 = Sunday. Empty means the day it starts on.
-    pub weekdays: Vec<u8>,
+    pub weekdays: Vec<u32>,
     /// The last day it may occur on.
     pub until: Option<CalendarDate>,
 }

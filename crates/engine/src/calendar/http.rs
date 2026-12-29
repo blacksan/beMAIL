@@ -318,15 +318,12 @@ pub fn status_error(status: u16) -> Error {
     Error::Server(format!("{words} ({status})"))
 }
 
-struct Login {
-    header: Zeroizing<String>,
-}
-
 /// One account's calendar server.
 pub struct Http<'a> {
     network: &'a Network,
     cancel: Arc<AtomicBool>,
-    login: Login,
+    /// The `Authorization` value.
+    login: Zeroizing<String>,
     /// The host the password is meant for.
     origin: String,
     /// The password is only sent once asked for.
@@ -351,7 +348,7 @@ impl<'a> Http<'a> {
         Ok(Self {
             network,
             cancel,
-            login: Login { header },
+            login: header,
             origin: origin.to_ascii_lowercase(),
             asked: false,
             conn: None,
@@ -411,7 +408,7 @@ impl<'a> Http<'a> {
         }
         if self.asked {
             request.push_str("Authorization: ");
-            request.push_str(&self.login.header);
+            request.push_str(&self.login);
             request.push_str("\r\n");
         }
         request.push_str("\r\n");

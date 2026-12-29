@@ -390,6 +390,8 @@ impl Engine {
             c.execute("UPDATE account SET state=0 WHERE id=?1", [account])?;
             Ok(())
         })?;
+        // Again: a sync may have begun in between, with what was there before.
+        calendar.cancel(Some(account));
         self.inner.emit(Event::CalendarChanged);
         calendar.asked.store(true, Ordering::SeqCst);
         calendar.signal.ask();
@@ -636,7 +638,7 @@ impl Engine {
                 c.execute("DELETE FROM resource WHERE id=?1", [event])?;
             } else {
                 c.execute(
-                    "UPDATE resource SET pending=3, mine=NULL, rev=rev+1 WHERE id=?1",
+                    "UPDATE resource SET pending=3, rev=rev+1 WHERE id=?1",
                     [event],
                 )?;
             }

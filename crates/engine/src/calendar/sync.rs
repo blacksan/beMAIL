@@ -14,7 +14,7 @@ use super::ical;
 use super::store::{self, CLEAN, CREATE, DELETE, Db, Resource, UPDATE};
 use super::zone;
 use crate::api::{AccountId, AccountKind, AccountSettings, Error, Result, Secret};
-use crate::net::Network;
+use crate::net::{self, Network};
 use crate::store::now;
 
 const DAY: i64 = 86_400;
@@ -171,7 +171,13 @@ impl Run<'_> {
         }
         let manual = account.url.is_some();
         let known = account.home.is_some();
-        let result = self.sync(account, secret);
+        let cancel = self.cancel.clone();
+        let result = secret
+            .and_then(|s| s.ok_or(Error::Auth))
+            .and_then(|secret| {
+                // Everything here is safe to do again.
+                net::persist(&cancel, || self.sync(&account, &secret))
+            });
         let state = match result {
             Ok(true) => CalendarState::UpToDate { at: now() },
             Ok(false) => CalendarState::NotFound,
@@ -198,8 +204,7 @@ impl Run<'_> {
     }
 
     /// `false` if there is no calendar.
-    fn sync(&mut self, account: Account, secret: Result<Option<Secret>>) -> Result<bool> {
-        let secret = secret?.ok_or(Error::Auth)?;
+    fn sync(&mut self, account: &Account, secret: &Secret) -> Result<bool> {
         let manual = account.url.as_deref().and_then(Url::parse);
         let origin = match &manual {
             Some(url) => url.clone(),
@@ -213,7 +218,7 @@ impl Run<'_> {
             self.network,
             self.cancel.clone(),
             &self.settings.username,
-            &secret,
+            secret,
             &origin.host,
         )?;
         let id = self.id;
@@ -227,6 +232,7 @@ impl Run<'_> {
                 };
                 let stored = dav::canonical(&found.url, &found.url.path).ok_or(Error::NotFound)?;
                 self.db.write(|c| {
+                    self.go_on()?;
                     c.execute(
                         "UPDATE account SET home=?2, addresses=?3 WHERE id=?1",
                         params![id, stored, found.addresses.join("\n")],
@@ -250,6 +256,13 @@ impl Run<'_> {
             other => other?,
         };
         let tags = self.keep_calendars(&calendars)?;
+        if calendars.is_empty() {
+            // Look for the calendar's place again next time.
+            self.db.write(|c| {
+                c.execute("UPDATE account SET home=NULL WHERE id=?1", [id])?;
+                Ok(())
+            })?;
+        }
         for (calendar, href, tag) in &tags {
             self.pull(&mut http, *calendar, href, tag)?;
         }
@@ -257,10 +270,20 @@ impl Run<'_> {
         Ok(!calendars.is_empty())
     }
 
+    /// Asked under the database's lock: a run that was stopped writes no settings.
+    fn go_on(&self) -> Result<()> {
+        if self.cancel.load(Ordering::SeqCst) {
+            Err(Error::Server("stopped".into()))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Records the list of calendars. Returns `(id, href, tag)` of each.
     fn keep_calendars(&mut self, found: &[dav::Collection]) -> Result<Vec<(i64, String, String)>> {
         let id = self.id;
         let (out, changed) = self.db.write(|c| {
+            self.go_on()?;
             let mut changed = false;
             let mut out = Vec::new();
             for f in found {
@@ -385,14 +408,17 @@ impl Run<'_> {
                 [id],
             )
         })?;
+        let mut failed = None;
         for resource in waiting {
-            if self.cancel.load(Ordering::SeqCst) {
-                return Err(Error::Server("stopped".into()));
+            self.go_on()?;
+            match self.send(http, &resource) {
+                Ok(()) => self.changed = true,
+                // The others may still go.
+                Err(e @ (Error::Server(_) | Error::NotFound)) => failed = Some(e),
+                Err(e) => return Err(e),
             }
-            self.send(http, &resource)?;
-            self.changed = true;
         }
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 
     /// Sends one change, once: an answer that was lost is noticed by what the server has.
@@ -418,10 +444,7 @@ impl Run<'_> {
                 _ => Put::Changed,
             };
             match answer {
-                Put::Done(tag) if r.pending == DELETE => {
-                    let _ = tag;
-                    return self.remove(r);
-                }
+                Put::Done(_) if r.pending == DELETE => return self.remove(r),
                 Put::Done(tag) => {
                     let (text, tag) = match tag {
                         Some(tag) => (mine, tag),
@@ -433,7 +456,7 @@ impl Run<'_> {
                     return self.sent(r, &text, &tag);
                 }
                 Put::Refused(error) => {
-                    let server = dav::get(http, &url)?;
+                    let server = dav::get(http, &url).unwrap_or_default();
                     return self.conflict(r, server, &format!("the server refused it: {error}"));
                 }
                 Put::Changed => {}
@@ -446,7 +469,10 @@ impl Run<'_> {
                     if pending != DELETE && print(text) == print(&mine) {
                         return self.sent(r, text, tag);
                     }
-                    if pending != CREATE && print(text) == print(&r.ics) && !tag.is_empty() {
+                    // What is to be deleted may hold an earlier change of ours.
+                    let ours = pending == DELETE && print(text) == print(&mine);
+                    let unchanged = pending != CREATE && print(text) == print(&r.ics);
+                    if (ours || unchanged) && !tag.is_empty() {
                         base = Some(tag.clone());
                         continue;
                     }
@@ -489,6 +515,9 @@ impl Run<'_> {
     ) -> Result<()> {
         let account = self.id;
         self.db.write(|c| {
+            // Changed again while on its way: the newest is the one to keep.
+            let newest = store::get(c, r.id)?;
+            let r = newest.as_ref().unwrap_or(r);
             let title = store::title(r.text());
             let verb = if r.pending == DELETE {
                 "deleted"
