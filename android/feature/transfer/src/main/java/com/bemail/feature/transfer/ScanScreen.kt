@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bemail.core.designsystem.component.AppCard
@@ -165,7 +166,7 @@ private fun Camera(onText: (String) -> Boolean, onBroken: () -> Unit, modifier: 
     val broken by rememberUpdatedState(onBroken)
     val controller = remember { LifecycleCameraController(context) }
     DisposableEffect(controller, owner) {
-        val main = context.mainExecutor
+        val main = ContextCompat.getMainExecutor(context)
         val reader = Executors.newSingleThreadExecutor()
         var open = true
         controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
