@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use bemail_engine::MailService as _;
 use gpui_kit::{
-    AnyWindowHandle, Bounds, KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent, Point, TestAppContext,
-    VisualTestContext, WindowBounds, WindowOptions, point,
+    AnyWindowHandle, Bounds, KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent,
+    MouseUpEvent, Point, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, point,
 };
 use jiff::ToSpan as _;
 
