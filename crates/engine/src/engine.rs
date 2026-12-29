@@ -916,9 +916,13 @@ impl Drop for Engine {
         for w in workers {
             w.stop();
         }
-        for t in [self.sender.take(), self.indexer.take(), self.calendar_thread.take()]
-            .into_iter()
-            .flatten()
+        for t in [
+            self.sender.take(),
+            self.indexer.take(),
+            self.calendar_thread.take(),
+        ]
+        .into_iter()
+        .flatten()
         {
             let _ = t.join();
         }
