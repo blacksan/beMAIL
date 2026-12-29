@@ -63,7 +63,7 @@ import com.bemail.core.model.MailboxQuery
 import com.bemail.core.model.TransferCode
 import com.bemail.feature.accounts.AccountForm
 import com.bemail.feature.accounts.AccountFormViewModel
-import com.bemail.feature.accounts.AccountsScreen
+import com.bemail.feature.accounts.AccountsSection
 import com.bemail.feature.accounts.AccountsViewModel
 import com.bemail.feature.accounts.AddAccountScreen
 import com.bemail.feature.accounts.AddProviderScreen
@@ -300,19 +300,6 @@ private fun Pages(
                                     onUndoSend = { push(ComposeKey(ComposeMode.NEW, draftId = it)) },
                                 )
                             }
-                            entry<AccountsKey> {
-                                AccountsScreen(
-                                    viewModel = viewModel(key = "accounts") {
-                                        AccountsViewModel(env.mail, env.clock, env.accounts)
-                                    },
-                                    onCheckMail = {
-                                        env.scope.launch { env.messenger.show(env.mail.refresh() ?: "Mail checked") }
-                                    },
-                                    onOpenAccount = { push(AddAccountKey(it.kind, accountId = it.id)) },
-                                    onAddAccount = { push(AddProviderKey) },
-                                    onShare = { push(ShareKey) },
-                                )
-                            }
                             entry<CalendarKey> {
                                 withBar(3) {
                                     CalendarScreen(
@@ -392,6 +379,19 @@ private fun Pages(
                                         onUpdate = env.updates::advance,
                                         calendarSummary = calendars.summary,
                                         onCalendars = { push(CalendarsKey) },
+                                        accounts = {
+                                            AccountsSection(
+                                                viewModel = viewModel(key = "accounts") {
+                                                    AccountsViewModel(env.mail, env.clock, env.accounts)
+                                                },
+                                                onCheckMail = {
+                                                    env.scope.launch { env.messenger.show(env.mail.refresh() ?: "Mail checked") }
+                                                },
+                                                onOpenAccount = { push(AddAccountKey(it.kind, accountId = it.id)) },
+                                                onAddAccount = { push(AddProviderKey) },
+                                                onShare = { push(ShareKey) },
+                                            )
+                                        },
                                     )
                                 }
                             }

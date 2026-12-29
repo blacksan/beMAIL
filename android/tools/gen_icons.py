@@ -5,8 +5,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 icons = runpy.run_path(str(ROOT / "design" / "icons.py"))["ICONS"]
 WANTED = ["Inbox", "Star", "Folder", "Accounts", "More", "Mail", "Compose", "Archive", "Reply", "Forward", "Send",
           "Draft", "Outbox", "Clip", "Lock", "Device", "Spam", "Case", "Trash", "Sync", "About", "Add", "Cloud",
-          "Downloads", "Options", "Globe", "Check", "Settings", "Backup", "History", "Qr",
-          "Calendar"]
+          "Downloads", "Options", "Globe", "Check", "Settings", "Backup", "History", "Qr", "Calendar"]
 out = ['''package com.bemail.core.designsystem.icon
 
 import androidx.compose.ui.graphics.vector.ImageVector

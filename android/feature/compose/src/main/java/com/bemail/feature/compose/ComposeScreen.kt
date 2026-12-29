@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,12 +44,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +59,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -77,12 +83,14 @@ import com.bemail.core.designsystem.component.RowDivider
 import com.bemail.core.designsystem.icon.BeIcons
 import com.bemail.core.designsystem.icon.LineIcons
 import com.bemail.core.designsystem.theme.AppTheme
+import com.bemail.core.model.Address
 import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.Draft
 import com.bemail.core.model.StyleSpan
 import com.bemail.core.model.TextStyleKind
 import com.bemail.core.ui.Avatar
 import com.bemail.core.ui.fileSize
+import java.text.Normalizer
 import kotlinx.coroutines.Dispatchers
 
 private fun styled(spans: List<StyleSpan>) = VisualTransformation { text ->
@@ -234,7 +242,8 @@ fun ComposeScreen(
                 }
             }
         }
-        FloatingPill(Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+        // While choosing a recipient the tools make way, so that more fits above the keyboard.
+        if (state.suggestions?.people.isNullOrEmpty()) FloatingPill(Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 ToolButton("Attach a file", { picker.launch(arrayOf("*/*")) }, MaterialTheme.colorScheme.background) {
                     Icon(BeIcons.Clip, null, tint = MaterialTheme.colorScheme.onSurface)
@@ -250,6 +259,8 @@ fun ComposeScreen(
                     Icon(BeIcons.Trash, null, tint = MaterialTheme.colorScheme.error)
                 }
             }
+        } else {
+            Spacer(Modifier.navigationBarsPadding())
         }
     }
 }
@@ -324,7 +335,7 @@ private fun Fields(viewModel: ComposeViewModel, state: ComposeState, draft: Draf
                 }
             }
             RowDivider()
-            Recipients(viewModel, Field.TO, "To", draft.to, draft.toInput) {
+            Recipients(viewModel, state.suggestions, Field.TO, "To", draft.to, draft.toInput) {
                 Text(
                     "Cc Bcc",
                     Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button) { more = !more },
@@ -334,9 +345,9 @@ private fun Fields(viewModel: ComposeViewModel, state: ComposeState, draft: Draf
             }
             if (more) {
                 RowDivider()
-                Recipients(viewModel, Field.CC, "Cc", draft.cc, draft.ccInput)
+                Recipients(viewModel, state.suggestions, Field.CC, "Cc", draft.cc, draft.ccInput)
                 RowDivider()
-                Recipients(viewModel, Field.BCC, "Bcc", draft.bcc, draft.bccInput)
+                Recipients(viewModel, state.suggestions, Field.BCC, "Bcc", draft.bcc, draft.bccInput)
             }
             RowDivider()
             FieldRow("Subject") {
@@ -357,6 +368,7 @@ private fun Fields(viewModel: ComposeViewModel, state: ComposeState, draft: Draf
 @Composable
 private fun Recipients(
     viewModel: ComposeViewModel,
+    offered: Suggestions?,
     field: Field,
     label: String,
     chips: List<String>,
@@ -364,47 +376,119 @@ private fun Recipients(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    FieldRow(label, trailing) {
-        FlowRow(
-            Modifier.padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            chips.forEach { email ->
-                val contact = viewModel.contact(email)
-                val name = contact.name
-                Row(
-                    Modifier
-                        .heightIn(min = 34.dp)
-                        .clip(CircleShape)
-                        .background(AppTheme.extended.tonal)
-                        .clickable(onClickLabel = "Remove") { viewModel.remove(field, email) }
-                        .padding(start = 4.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Avatar(contact, size = 26.dp)
-                    Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val suggestions = offered?.takeIf { it.field == field && it.people.isNotEmpty() }
+    val intoView = remember { BringIntoViewRequester() }
+    // The field and its suggestions move up above the keyboard; if both cannot fit, the field goes to the top.
+    LaunchedEffect(suggestions?.people?.size) {
+        if (suggestions != null) {
+            withFrameNanos {}
+            intoView.bringIntoView()
+        }
+    }
+    Column(Modifier.bringIntoViewRequester(intoView)) {
+        FieldRow(label, trailing) {
+            FlowRow(
+                Modifier.padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                chips.forEach { email ->
+                    val contact = viewModel.contact(email)
+                    val name = contact.name
+                    Row(
+                        Modifier
+                            .heightIn(min = 34.dp)
+                            .clip(CircleShape)
+                            .background(AppTheme.extended.tonal)
+                            .clickable(onClickLabel = "Remove") { viewModel.remove(field, email) }
+                            .padding(start = 4.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Avatar(contact, size = 26.dp)
+                        Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                BasicTextField(
+                    value = input,
+                    onValueChange = { viewModel.type(field, it) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { viewModel.commit(field, input) }),
+                    // Takes the rest of the last line, and only starts a new one when little is left.
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(min = 72.dp)
+                        // Beside or under chips the line is kept as low as they are.
+                        .padding(vertical = if (chips.isEmpty()) 8.dp else 2.dp)
+                        .onFocusChanged {
+                            if (!it.isFocused) {
+                                viewModel.commit(field, input)
+                                viewModel.stopSuggesting(field)
+                            }
+                        }
+                        .semantics { contentDescription = "$label recipients" },
+                )
+            }
+        }
+        if (suggestions != null) SuggestionList(suggestions) { viewModel.choose(field, it) }
+    }
+}
+
+@Composable
+private fun SuggestionList(suggestions: Suggestions, onChoose: (Address) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(scheme.primary.copy(alpha = 0.07f)).padding(vertical = 4.dp).testTag("suggestions")) {
+        suggestions.people.forEach { person ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clickable(onClickLabel = "Add recipient", role = Role.Button) { onChoose(person) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(person, size = 40.dp)
+                val named = !person.name.equals(person.email, ignoreCase = true)
+                Column(Modifier.weight(1f)) {
+                    if (named) {
+                        Text(
+                            emphasised(person.name, suggestions.typed, scheme.primary),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        emphasised(person.email, suggestions.typed, scheme.primary),
+                        style = if (named) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        color = if (named) scheme.onSurfaceVariant else scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
                 }
             }
-            BasicTextField(
-                value = input,
-                onValueChange = { viewModel.type(field, it) },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
-                cursorBrush = SolidColor(scheme.primary),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { viewModel.commit(field, input) }),
-                // Takes the rest of the last line, and only starts a new one when little is left.
-                modifier = Modifier
-                    .weight(1f)
-                    .widthIn(min = 72.dp)
-                    // Beside or under chips the line is kept as low as they are.
-                    .padding(vertical = if (chips.isEmpty()) 8.dp else 2.dp)
-                    .onFocusChanged { if (!it.isFocused) viewModel.commit(field, input) }
-                    .semantics { contentDescription = "$label recipients" },
-            )
         }
+    }
+}
+
+/** A letter without its accents and case, as the engine compares. */
+private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()
+
+/** [text] with [typed] marked where a word of it starts so. */
+private fun emphasised(text: String, typed: String, color: Color): AnnotatedString {
+    val wanted = plain(typed)
+    val start = text.indices.firstOrNull { (it == 0 || !text[it - 1].isLetterOrDigit()) && plain(text.substring(it)).startsWith(wanted) }
+        ?: return AnnotatedString(text)
+    var end = start
+    while (end < text.length && plain(text.substring(start, end)).length < wanted.length) end++
+    return buildAnnotatedString {
+        append(text)
+        addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), start, end)
     }
 }

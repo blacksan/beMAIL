@@ -4,6 +4,9 @@
 connection. There is no beMAIL server. When you add an account, beMAIL may ask your address's own domain for its
 server settings (autoconfig); no third party is asked.
 
+**Address suggestions.** While you type a recipient, beMAIL suggests people from the mail already on the phone,
+leaving out Spam and Trash. Nothing is sent anywhere to do this, and the phone's address book is not read.
+
 **Updates.** When you open beMAIL it asks GitHub, where it is published, whether there is a newer version, at most once
 an hour, and downloads it on Wi-Fi. GitHub sees your internet address and the name beMAIL, nothing about you or your
 mail. The download is checked against the published SHA-256 fingerprint, and Android only accepts it if it is signed

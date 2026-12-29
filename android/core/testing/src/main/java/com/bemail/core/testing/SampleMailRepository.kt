@@ -103,6 +103,18 @@ class SampleMailRepository(
     override fun contact(email: String): Address? =
         messages.value.values.firstOrNull { it.summary.from.email.equals(email, ignoreCase = true) }?.summary?.from
 
+    override suspend fun suggest(prefix: String): List<Address> {
+        val typed = prefix.trim()
+        if (typed.isEmpty()) return emptyList()
+        val people = messages.value.values.sortedByDescending { it.summary.sentAt }
+            .flatMap { listOf(it.summary.from) + it.to + it.cc }
+            .filter { it.name != "You" }
+            .distinctBy { it.email.lowercase() }
+        val byAddress = people.filter { it.email.startsWith(typed, ignoreCase = true) }
+        val byName = people.filter { p -> p !in byAddress && p.name.split(' ').any { it.startsWith(typed, ignoreCase = true) } }
+        return byAddress + byName
+    }
+
     override suspend fun refresh(): String {
         delay(700)
         return "There is no server to check"

@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -15,7 +17,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -37,6 +38,7 @@ import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.AccountKind
 import com.bemail.core.model.AccountSetup
 import com.bemail.core.model.AddStage
+import com.bemail.core.model.Address
 import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.Draft
 import com.bemail.core.model.DraftAttachment
@@ -220,14 +222,52 @@ class ScreenTest {
     }
 
     @Test
-    fun accounts() {
-        show(InboxKey, AccountsKey)
-        picture("accounts_dark")
+    fun accountsAreFirstOnMore() {
+        show(InboxKey, MoreKey)
+        compose.onNodeWithText("personal@example.com").assertIsDisplayed()
+        compose.onNodeWithText("Add account").assertIsDisplayed()
+        picture("more_dark")
+    }
+
+    @Test
+    fun calendarTab() {
+        show(InboxKey)
+        compose.onNodeWithContentDescription("Calendar").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("March 2026").assertIsDisplayed()
+    }
+
+    @Test
+    fun recipientsAreSuggested() {
+        show(InboxKey, ComposeKey(ComposeMode.NEW), env = withBrians())
+        typeRecipient("br")
+        compose.onNodeWithText("brenda@example.org").assertIsDisplayed()
+        picture("suggest_dark")
+        compose.onNodeWithText("brian.kariuki@icta.go.ke").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("suggestions").assertDoesNotExist()
+        compose.onNodeWithText("Brian Kariuki").assertIsDisplayed()
+        compose.onNodeWithContentDescription("To recipients").assertIsFocused()
+    }
+
+    @Test
+    fun recipientSuggestionsLight() {
+        show(InboxKey, ComposeKey(ComposeMode.NEW), dark = false, env = withBrians())
+        typeRecipient("br")
+        picture("suggest_light")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-420dpi")
+    fun recipientSuggestionsNarrowWithLargeText() {
+        show(InboxKey, ComposeKey(ComposeMode.NEW), fontScale = 1.3f, env = withBrians())
+        typeRecipient("br")
+        picture("suggest_360_font130")
     }
 
     @Test
     fun addProvider() {
-        show(InboxKey, AccountsKey, AddProviderKey)
+        show(InboxKey, MoreKey, AddProviderKey)
         picture("add_provider_dark")
     }
 
@@ -262,7 +302,7 @@ class ScreenTest {
 
     @Test
     fun shareCode() {
-        show(InboxKey, AccountsKey, ShareKey)
+        show(InboxKey, MoreKey, ShareKey)
         compose.onNodeWithContentDescription("Code with your account settings").assertIsDisplayed()
         picture("share_dark")
     }

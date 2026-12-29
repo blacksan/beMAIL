@@ -74,6 +74,8 @@ fun MoreScreen(
     /** How the calendars are doing, such as "2 shown · up to date". */
     calendarSummary: String,
     onCalendars: () -> Unit,
+    /** The first section, which belongs to another feature. */
+    accounts: @Composable () -> Unit,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -89,6 +91,7 @@ fun MoreScreen(
         },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().testTag("moreList"), state = listState, contentPadding = padding) {
+            item(key = "accounts") { accounts() }
             item(key = "calendar") {
                 SectionLabel("Calendar")
                 AppCard(Modifier.padding(horizontal = 16.dp)) {
@@ -100,7 +103,7 @@ fun MoreScreen(
                     )
                 }
             }
-            item {
+            item(key = "appearance") {
                 SectionLabel("Appearance")
                 AppCard(Modifier.padding(horizontal = 16.dp)) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

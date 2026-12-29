@@ -16,7 +16,7 @@ data object StarredKey : NavKey
 data object FoldersKey : NavKey
 
 @Serializable
-data object AccountsKey : NavKey
+data object CalendarKey : NavKey
 
 @Serializable
 data object MoreKey : NavKey
@@ -62,9 +62,6 @@ data object ScanKey : NavKey
 /** What a scanned code holds. */
 @Serializable
 data class ImportKey(val code: String) : NavKey
-
-@Serializable
-data object CalendarKey : NavKey
 
 @Serializable
 data class EventKey(val eventId: Long, val occurrence: Long) : NavKey
