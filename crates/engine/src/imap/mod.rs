@@ -399,6 +399,10 @@ impl Client {
         Ok(())
     }
 
+    pub fn hurry_with(&mut self, hurry: Arc<AtomicBool>) {
+        self.conn.hurry_with(hurry);
+    }
+
     /// Waits for the selected folder to change, at most `limit`, or until `wake` is set.
     pub fn idle(&mut self, limit: Duration, wake: &AtomicBool) -> Result<bool> {
         self.next_tag += 1;

@@ -750,3 +750,61 @@ impl PlainPop3 {
 pub fn address(port: u16) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], port))
 }
+
+/// Stands between the engine and a server, to slow it down or to lose it.
+pub struct Relay {
+    pub port: u16,
+    accepted: Arc<AtomicU32>,
+    /// Connections accepted before the latest [`Relay::lose`] are dead.
+    lost: Arc<AtomicU32>,
+}
+
+impl Relay {
+    /// Passes connections on to `to`, the server's answers at no more than `per_second`
+    /// bytes a second.
+    pub fn start(to: u16, per_second: Option<usize>) -> Self {
+        let lost: Arc<AtomicU32> = Arc::default();
+        let seen = lost.clone();
+        let accepted: Arc<AtomicU32> = Arc::default();
+        let count = accepted.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                let number = count.fetch_add(1, Ordering::SeqCst);
+                let server = TcpStream::connect(("127.0.0.1", to)).unwrap();
+                let up = (client.try_clone().unwrap(), server.try_clone().unwrap());
+                for (mut from, mut to, rate) in [(up.0, up.1, None), (server, client, per_second)] {
+                    let lost = seen.clone();
+                    std::thread::spawn(move || {
+                        let mut chunk = [0u8; 4096];
+                        while let Ok(n @ 1..) = from.read(&mut chunk) {
+                            // A dead connection stays open and swallows everything.
+                            if number < lost.load(Ordering::SeqCst) {
+                                continue;
+                            }
+                            if let Some(rate) = rate {
+                                std::thread::sleep(Duration::from_secs_f64(n as f64 / rate as f64));
+                            }
+                            if to.write_all(&chunk[..n]).is_err() {
+                                break;
+                            }
+                        }
+                        let _ = to.shutdown(std::net::Shutdown::Both);
+                    });
+                }
+            }
+        });
+        Self {
+            port,
+            accepted,
+            lost,
+        }
+    }
+
+    /// Every connection so far goes silent, as when a phone changes network.
+    pub fn lose(&self) {
+        self.lost
+            .store(self.accepted.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+}
