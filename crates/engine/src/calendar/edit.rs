@@ -226,9 +226,9 @@ fn rule_value(repeat: &Repeat, form: &Form, start: DateTime) -> Option<String> {
         value += &format!(";INTERVAL={}", repeat.interval.min(1000));
     }
     if repeat.kind == RepeatKind::Weekly && !repeat.weekdays.is_empty() {
-        let days: Vec<&str> = (1..=7u8)
+        let days: Vec<&str> = (1..=7u32)
             .filter(|d| repeat.weekdays.contains(d))
-            .map(|d| DAY_NAMES[usize::from(d - 1)].0)
+            .map(|d| DAY_NAMES[d as usize - 1].0)
             .collect();
         if !days.is_empty() {
             value += &format!(";BYDAY={}", days.join(","));

@@ -10,8 +10,8 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehav
 use super::event::Series;
 use super::ical::{self, Component};
 use super::zone;
-use crate::api::{AccountId, Result};
-use crate::store::{create_private_file, io_error};
+use crate::api::{AccountId, Error, Result};
+use crate::store::create_private_file;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -202,12 +202,18 @@ impl Db {
             // Private from the start.
             create_private_file(&path)?;
         }
-        std::fs::metadata(&path).map_err(io_error)?;
         let connection = Connection::open(&path)?;
         connection.busy_timeout(Duration::from_secs(30))?;
         connection.pragma_update(None, "foreign_keys", true)?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
+        let version: i64 = connection.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version > 1 {
+            return Err(Error::Storage(
+                "the calendar was saved by a newer version of beMAIL".into(),
+            ));
+        }
         connection.execute_batch(SCHEMA)?;
+        connection.pragma_update(None, "user_version", 1)?;
         Ok(Self(Mutex::new(connection)))
     }
 

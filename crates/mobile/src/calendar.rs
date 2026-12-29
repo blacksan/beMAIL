@@ -13,8 +13,8 @@ use crate::{MailCore, Result};
 #[uniffi::remote(Record)]
 pub struct CalendarDate {
     pub year: i32,
-    pub month: u8,
-    pub day: u8,
+    pub month: u32,
+    pub day: u32,
 }
 
 #[uniffi::remote(Record)]
@@ -71,7 +71,7 @@ pub enum RepeatKind {
 pub struct Repeat {
     pub kind: RepeatKind,
     pub interval: u32,
-    pub weekdays: Vec<u8>,
+    pub weekdays: Vec<u32>,
     pub until: Option<CalendarDate>,
 }
 

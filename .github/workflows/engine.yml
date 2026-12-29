@@ -26,11 +26,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: rustup update stable --no-self-update && rustup component add rustfmt clippy
-      - name: Mail servers
-        run: sudo apt-get update && sudo apt-get install -y dovecot-imapd dovecot-pop3d
+      - name: Mail and calendar servers
+        run: |
+          sudo apt-get update && sudo apt-get install -y dovecot-imapd dovecot-pop3d
+          python3 -m venv "$RUNNER_TEMP/radicale"
+          "$RUNNER_TEMP/radicale/bin/pip" install radicale==3.9.4
+          echo "$RUNNER_TEMP/radicale/bin" >> "$GITHUB_PATH"
       - name: Format, lint and test
         env:
           BEMAIL_REQUIRE_DOVECOT: "1"
+          BEMAIL_REQUIRE_RADICALE: "1"
         run: |
           set -o pipefail
           {

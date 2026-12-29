@@ -2,7 +2,7 @@
 //! Outlook's) the `VTIMEZONE` that came with the event.
 
 use jiff::civil::{Date, DateTime};
-use jiff::tz::{Offset, TimeZone};
+use jiff::tz::{Offset, TimeZone, TimeZoneDatabase};
 use jiff::{Timestamp, ToSpan};
 
 use super::api::CalendarDate;
@@ -32,7 +32,7 @@ pub fn named(name: &str) -> Option<TimeZone> {
     {
         return Some(TimeZone::UTC);
     }
-    let db = jiff::tz::db();
+    let db = database();
     if let Ok(zone) = db.get(name) {
         return Some(zone);
     }
@@ -42,6 +42,22 @@ pub fn named(name: &str) -> Option<TimeZone> {
         let at = parts.len().checked_sub(n).filter(|&at| at > 0)?;
         db.get(&parts[at..].join("/")).ok()
     })
+}
+
+/// The system's time zone data. Android keeps the current one in a module that the
+/// general search does not look in.
+fn database() -> &'static TimeZoneDatabase {
+    #[cfg(target_os = "android")]
+    {
+        static CURRENT: std::sync::OnceLock<Option<TimeZoneDatabase>> = std::sync::OnceLock::new();
+        let current = CURRENT.get_or_init(|| {
+            TimeZoneDatabase::from_concatenated_path("/apex/com.android.tzdata/etc/tz/tzdata").ok()
+        });
+        if let Some(db) = current {
+            return db;
+        }
+    }
+    jiff::tz::db()
 }
 
 /// The zone the user is in; UTC if the name means nothing.
@@ -151,8 +167,8 @@ pub fn utc_civil(at: i64) -> DateTime {
 pub fn public_date(date: Date) -> CalendarDate {
     CalendarDate {
         year: i32::from(date.year()),
-        month: date.month() as u8,
-        day: date.day() as u8,
+        month: date.month() as u32,
+        day: date.day() as u32,
     }
 }
 

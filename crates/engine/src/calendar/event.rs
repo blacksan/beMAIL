@@ -358,12 +358,15 @@ impl<'a> Series<'a> {
         for event in self.master.iter().chain(&self.overrides) {
             for alarm in event.children("VALARM") {
                 any = true;
-                if let Some(s) = alarm
-                    .prop("TRIGGER")
-                    .and_then(|p| duration_seconds(&p.value))
-                {
-                    reach = reach.max(s.abs());
-                }
+                let Some(trigger) = alarm.prop("TRIGGER") else {
+                    continue;
+                };
+                let distance = duration_seconds(&trigger.value).or_else(|| {
+                    let at = zone::parse_date_time(&trigger.value).map(zone::as_utc)?;
+                    let start = moment(event, "DTSTART", self.calendar, viewer)?;
+                    Some(at - start.instant())
+                });
+                reach = reach.max(distance.map_or(0, i64::saturating_abs));
             }
         }
         if !any {
@@ -398,6 +401,9 @@ impl<'a> Series<'a> {
             }
             out.extend(times.into_iter().map(|at| (at, instance.clone())));
         }
+        // A reminder at a fixed time is one, however often the event repeats.
+        out.sort_by_key(|(at, i)| (*at, i.start));
+        out.dedup_by_key(|(at, _)| *at);
         out
     }
 }
@@ -532,8 +538,8 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
-fn day_number(day: Weekday) -> u8 {
-    day.to_monday_one_offset() as u8
+fn day_number(day: Weekday) -> u32 {
+    day.to_monday_one_offset() as u32
 }
 
 /// The rule as the editor can show it. `start` is the first day of the series, `zone`
@@ -574,7 +580,7 @@ pub fn repeat_of(rule: &Rule, start: Date, zone: &Zone) -> Repeat {
         }
         _ => RepeatKind::Custom,
     };
-    let mut weekdays: Vec<u8> = Vec::new();
+    let mut weekdays: Vec<u32> = Vec::new();
     if kind == RepeatKind::Weekly {
         weekdays = rule.by_day.iter().map(|(_, d)| day_number(*d)).collect();
         if weekdays.is_empty() {
@@ -734,13 +740,14 @@ pub fn fingerprint(calendar: &Component) -> String {
         parts.insert(
             key("RECURRENCE-ID"),
             format!(
-                "{}|{}|{length}|{}|{}|{}|{}|{rule:?}|{excluded:?}",
+                "{}|{}|{length}|{}|{}|{}|{}|{rule:?}|{excluded:?}|{:?}",
                 event.text("UID"),
                 key("DTSTART"),
                 event.text("SUMMARY").trim(),
                 event.text("LOCATION").trim(),
                 event.text("DESCRIPTION").replace('\r', "").trim(),
                 cancelled(event),
+                reminder_minutes(event),
             ),
         );
     }
