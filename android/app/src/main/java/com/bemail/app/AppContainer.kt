@@ -1,5 +1,6 @@
 package com.bemail.app
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Base64
 import androidx.navigation3.runtime.NavKey
@@ -71,10 +72,13 @@ class AppContainer(context: Context) {
 
     /** The app's font as a style rule, for mails in the app's colours. */
     private val fontFace by lazy {
-        val font = app.resources.openRawResource(DesignR.font.outfit_variable).use { it.readBytes() }
-        val data = Base64.encodeToString(font, Base64.NO_WRAP)
+        val data = Base64.encodeToString(fontFile(), Base64.NO_WRAP)
         "@font-face{font-family:Outfit;font-weight:100 900;src:url(data:font/ttf;base64,$data)}"
     }
+
+    // A font is a file like any raw resource; lint only knows the usual kind.
+    @SuppressLint("ResourceType")
+    private fun fontFile(): ByteArray = app.resources.openRawResource(DesignR.font.outfit_variable).use { it.readBytes() }
 
     val real: AppEnv by lazy {
         val repository: MailRepository = ScheduledSends(EngineMailRepository(engine, engineDrafts)) { Work.send(app) }
