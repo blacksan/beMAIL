@@ -1,12 +1,14 @@
 package com.bemail.app
 
 import android.app.Application
+import android.os.Looper
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.navigation3.runtime.NavKey
 import com.bemail.core.data.AccountManager
 import com.bemail.core.data.AttachmentStaging
+import com.bemail.core.data.MailRepository
 import com.bemail.core.testing.SampleMailRepository
 import com.bemail.core.testing.InMemoryDraftRepository
 import com.bemail.core.testing.InMemorySettingsRepository
@@ -42,12 +45,14 @@ import com.bemail.feature.message.RenderedMail
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,7 +70,7 @@ class ScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun env(): AppEnv {
+    private fun env(mail: (MailRepository) -> MailRepository = { it }): AppEnv {
         // A Monday evening, which gives the times and weekdays of the design.
         val clock = Clock.fixed(Instant.parse("2026-03-09T18:03:00Z"), ZoneOffset.UTC)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -84,7 +89,7 @@ class ScreenTest {
             )
         }
         return AppEnv(
-            SampleMailRepository(clock, scope, drafts), drafts, InMemorySettingsRepository(), clock, Messenger(), scope, NoFiles, NoAccounts,
+            mail(SampleMailRepository(clock, scope, drafts)), drafts, InMemorySettingsRepository(), clock, Messenger(), scope, NoFiles, NoAccounts,
             attachments = null,
             renderer = { html, _ -> RenderedMail(html, false) },
         )
@@ -147,6 +152,31 @@ class ScreenTest {
         show(InboxKey)
         scrollDown()
         compose.onNodeWithText("All inboxes").assertIsDisplayed()
+    }
+
+    /** A check that ends before the screen has drawn it must not leave the indicator behind. */
+    @Test
+    fun pullingToRefreshLetsGoOfTheIndicator() {
+        var checks = 0
+        val quick = env { sample ->
+            object : MailRepository by sample {
+                override suspend fun refresh(): String? {
+                    checks++
+                    return null
+                }
+            }
+        }
+        show(InboxKey, env = quick)
+        repeat(2) { pull ->
+            compose.onNodeWithTag("mailList").performTouchInput { swipeDown() }
+            compose.waitForIdle()
+            assertEquals(pull + 1, checks)
+            compose.waitUntil(5_000) {
+                // The shortest time the indicator stays is counted on the main looper.
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+                compose.onAllNodesWithTag("refreshIndicator").fetchSemanticsNodes().isEmpty()
+            }
+        }
     }
 
     @Test
