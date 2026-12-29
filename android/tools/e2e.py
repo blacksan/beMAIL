@@ -1,8 +1,8 @@
 """The app against real mail servers, in an emulator: python3 e2e.py APK CERTS OUTDIR
 
 APK is the e2e build (the release build plus a way to start the background check). The test authority in
-CERTS is installed on the device, which must be one that allows adb root. Needs a running device on adb and
-Dovecot 2.3 on this computer. The test passwords are made up for each run, and the whole log of the device is searched
+CERTS is installed on the device, which must be one that allows adb root. Needs a running device on adb, and
+Dovecot 2.3, the radicale package and the right to listen on port 443 on this computer. The test passwords are made up for each run, and the whole log of the device is searched
 for them at the end.
 """
 import base64
@@ -489,6 +489,65 @@ def another_device(servers):
     expect("Dave hello e2e", seconds=90)
 
 
+def pull_down():
+    shell("input swipe 540 1450 540 2100 500")
+    time.sleep(2)
+
+
+def calendar(servers):
+    radicale = servers.radicale
+    step("an event made on the server appears, on a calendar the app found by itself")
+    now = int(time.time())
+    radicale.add_event(ALICE, "server-made", "Server event e2e", now + 3600)
+    tab("Calendar")
+    expect("Today", exact=True)
+    pull_down()
+    expect("Server event e2e", seconds=90)
+    shot("calendar")
+
+    step("an event added in the app reaches the server")
+    tap("New event", exact=True, pause=3)
+    fill("Title", "AddedE2E")
+    shot("event_form")
+    tap("Save", exact=True, pause=3)
+    until("the new event never reached the server", lambda: radicale.has(ALICE, "SUMMARY:AddedE2E"))
+
+    step("editing it changes it on the server")
+    scroll_to("AddedE2E")
+    tap("AddedE2E", pause=3)
+    shot("event")
+    tap("Edit", exact=True, pause=3)
+    fill("Title", "EditedE2E")
+    tap("Save", exact=True, pause=3)
+    until("the change never reached the server", lambda: radicale.has(ALICE, "SUMMARY:EditedE2E"))
+    assert not radicale.has(ALICE, "SUMMARY:AddedE2E"), "the old event is still there"
+    expect("EditedE2E")
+
+    step("deleting it removes it from the server")
+    tap("Delete", exact=True)
+    expect("Delete this event?")
+    tap("Delete", exact=True, index=-1, pause=3)
+    until("still on the server", lambda: not radicale.has(ALICE, "SUMMARY:EditedE2E"))
+    assert radicale.has(ALICE, "SUMMARY:Server event e2e"), "another event went too"
+    expect("Server event e2e")
+    assert not find("EditedE2E"), "the deleted event is still shown"
+
+    step("a reminder notification for an event starting soon")
+    # Due in a minute and a half.
+    radicale.add_event(ALICE, "soon", "Reminder e2e", int(time.time()) + 15 * 60 + 90, reminder=15)
+    pull_down()
+    scroll_to("Reminder e2e")
+    until("no reminder", lambda: "Reminder e2e" in shell("dumpsys notification --noredact"), seconds=300)
+    shell("cmd statusbar expand-notifications")
+    time.sleep(3)
+    shot("reminder")
+    tap("Reminder e2e", pause=3)
+    expect("Edit", exact=True)
+    shot("reminder_opened")
+    back()
+    tab("Inbox")
+
+
 def update():
     step("the app finds, checks and installs its own update")
     server = servers_module.update_server(certs, pathlib.Path(apk).with_name("app-e2e-next.apk"))
@@ -543,10 +602,12 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         pathlib.Path(temp).chmod(0o755)
         servers = servers_module.Servers(temp, certs, {ALICE: PASSWORD, BOB: PASSWORD, DAVE: PASSWORD})
+        servers.radicale.make_calendar(ALICE)
         try:
             run(servers)
             motion(servers)
             another_device(servers)
+            calendar(servers)
             update()
             secrets_must_not_show()
             crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
@@ -561,7 +622,8 @@ def main():
                 screen = "(no screen)"
             log = adb("logcat", "-d", "-s", "AndroidRuntime:E", "BeMail:*", check=False)[-2500:]
             server_log = (pathlib.Path(temp) / "dovecot" / "dovecot.log").read_text(errors="replace")[-1200:]
-            text = f"{error}\n{traceback.format_exc()[-900:]}\nSCREEN: {screen}\n{log}\n{server_log}"
+            calendar_log = servers.radicale.log.read_text(errors="replace")[-800:]
+            text = f"{error}\n{traceback.format_exc()[-900:]}\nSCREEN: {screen}\n{log}\n{server_log}\n{calendar_log}"
             for value in (PASSWORD, WRONG):
                 text = text.replace(value, "<password>")
             text = text.replace("%", "%25").replace("\n", "%0A")
