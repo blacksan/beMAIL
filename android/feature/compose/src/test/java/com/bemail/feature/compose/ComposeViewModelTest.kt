@@ -20,7 +20,9 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -145,6 +147,64 @@ class ComposeViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("a.pdf"), vm.state.value.draft!!.attachments.map { it.name })
         assertEquals("That file cannot be read", vm.state.value.error)
+    }
+
+    /** Answers from [people], slowly when asked about "b". */
+    private class Book(mail: MailRepository, private val people: List<String>) : MailRepository by mail {
+        val asked = mutableListOf<String>()
+
+        override suspend fun suggest(prefix: String): List<Address> {
+            asked += prefix
+            if (prefix == "b") delay(1_000)
+            return people.filter { it.startsWith(prefix) }.map { Address(it, it) }
+        }
+    }
+
+    private fun ComposeViewModel.offered() = state.value.suggestions?.people?.map { it.email }
+
+    private val people = (1..8).map { "brian$it@example.com" } + "bea@example.com"
+
+    @Test
+    fun suggestionsWaitForAPauseInTyping() = runTest(dispatcher) {
+        val book = Book(SampleMailRepository(clock, this, drafts), people)
+        val vm = viewModel(ComposeArgs(ComposeMode.NEW), book)
+        vm.type(Field.TO, "br")
+        advanceTimeBy(SUGGEST_DELAY_MS / 2)
+        vm.type(Field.TO, "bri")
+        advanceUntilIdle()
+        assertEquals(listOf("bri"), book.asked)
+        assertEquals((1..5).map { "brian$it@example.com" }, vm.offered())
+        vm.type(Field.TO, "")
+        assertNull(vm.state.value.suggestions)
+    }
+
+    @Test
+    fun onlyTheLatestWordsAreAnswered() = runTest(dispatcher) {
+        val vm = viewModel(ComposeArgs(ComposeMode.NEW), Book(SampleMailRepository(clock, this, drafts), people))
+        vm.type(Field.TO, "b")
+        advanceTimeBy(SUGGEST_DELAY_MS * 2)
+        vm.type(Field.TO, "be")
+        advanceUntilIdle()
+        assertEquals(listOf("bea@example.com"), vm.offered())
+        vm.type(Field.TO, "b")
+        advanceTimeBy(SUGGEST_DELAY_MS * 2)
+        vm.type(Field.TO, "")
+        advanceUntilIdle()
+        assertNull(vm.state.value.suggestions)
+    }
+
+    @Test
+    fun theChosenOneBecomesAChipAndIsNotOfferedAgain() = runTest(dispatcher) {
+        val vm = viewModel(ComposeArgs(ComposeMode.NEW), Book(SampleMailRepository(clock, this, drafts), people))
+        vm.type(Field.TO, "be")
+        advanceUntilIdle()
+        vm.choose(Field.TO, vm.state.value.suggestions!!.people.single())
+        assertEquals(listOf("bea@example.com"), vm.state.value.draft!!.to)
+        assertEquals("", vm.state.value.draft!!.toInput)
+        assertNull(vm.state.value.suggestions)
+        vm.type(Field.CC, "be")
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), vm.offered())
     }
 
     @Test

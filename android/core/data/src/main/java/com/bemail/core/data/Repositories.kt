@@ -58,6 +58,12 @@ interface MailRepository {
     /** The known correspondent with this address, if any. */
     fun contact(email: String): Address?
 
+    /**
+     * People in the user's mail whose address, or a word of whose name, starts with [prefix], the likeliest first.
+     * Empty if it could not be read. More than are shown, so that some can be left out.
+     */
+    suspend fun suggest(prefix: String): List<Address>
+
     /** Checks every account now, until the message lists are up to date. Returns what went wrong, or null. */
     suspend fun refresh(): String?
 

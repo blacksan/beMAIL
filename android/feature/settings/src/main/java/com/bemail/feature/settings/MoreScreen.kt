@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -70,6 +71,8 @@ fun MoreScreen(
     /** What there is to say about a newer version. */
     updateStatus: String,
     onUpdate: () -> Unit,
+    /** The first section, which belongs to another feature. */
+    accounts: @Composable () -> Unit,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -84,8 +87,9 @@ fun MoreScreen(
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
-            item {
+        LazyColumn(Modifier.fillMaxSize().testTag("moreList"), state = listState, contentPadding = padding) {
+            item(key = "accounts") { accounts() }
+            item(key = "appearance") {
                 SectionLabel("Appearance")
                 AppCard(Modifier.padding(horizontal = 16.dp)) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

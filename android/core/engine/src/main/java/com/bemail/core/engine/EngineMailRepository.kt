@@ -36,6 +36,9 @@ import kotlinx.coroutines.flow.map
 /** How long a refresh the user is watching may take. */
 private const val REFRESH_TIMEOUT_MS = 5_000L
 
+/** Suggestions to ask for: more than are shown, as those already added are left out. */
+private const val SUGGESTIONS = 50u
+
 internal fun outboxQuery() = Query(Scope.Outbox, null, false, "", false)
 
 /** The ids of a list, as the strings the screens use, without making them all up front. */
@@ -104,6 +107,15 @@ class EngineMailRepository(private val engine: MailEngine, private val drafts: E
         orNull { conversation(id(id)) }.orEmpty().map { it.toModel() }
 
     override fun contact(email: String): Address? = people[email.lowercase()]
+
+    override suspend fun suggest(prefix: String): List<Address> = try {
+        val found = engine.call { suggestAddresses(prefix, SUGGESTIONS) }.map { it.toModel() }
+        // For the chip of the one that is chosen.
+        found.forEach(::remember)
+        found
+    } catch (e: MailFailure) {
+        emptyList()
+    }
 
     override suspend fun refresh(): String? = try {
         engine.call {
