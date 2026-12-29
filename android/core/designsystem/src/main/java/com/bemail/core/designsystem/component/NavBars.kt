@@ -88,7 +88,7 @@ private fun PillTab(item: NavItem, selected: Boolean, onClick: () -> Unit, modif
             .background(bg)
             .selectable(selected = selected, onClick = onClick, role = Role.Tab)
             .semantics { contentDescription = item.label }
-            .padding(horizontal = if (selected) 14.dp else 10.dp),
+            .padding(horizontal = if (selected) 12.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(item.icon, contentDescription = null, tint = fg, modifier = Modifier.size(28.dp))
