@@ -26,14 +26,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bemail_engine::{
-    Account, AccountId, AttachmentId, Counts, Draft, DraftId, Event, EventId, Folder, FolderId,
-    FolderRole, Message, MessageId, MessageRow, Query, Scope, SyncState,
+    Account, AccountId, AttachmentId, Counts, Draft, DraftId, Event, Folder, FolderId, FolderRole,
+    Message, MessageId, MessageRow, Query, Scope, SyncState,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, Focusable as _, KeyBinding, ScrollHandle, ScrollStrategy, Subscription,
-    Task, UniformListScrollHandle, WeakEntity, Window, actions, div, px,
+    App, Context, Entity, FocusHandle, Focusable as _, KeyBinding, ScrollHandle, ScrollStrategy,
+    Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, div, px,
 };
 use gpui_webview::WebView;
 
@@ -315,10 +315,7 @@ pub struct Mail {
     pub settings_scroll: ScrollHandle,
     reminding: reminding::Reminding,
     /// Reminders clicked in the system's notifications.
-    clicks: (
-        async_channel::Sender<(EventId, i64)>,
-        async_channel::Receiver<(EventId, i64)>,
-    ),
+    clicks: reminding::Clicks,
     pub composers: Vec<WeakEntity<compose::Compose>>,
     /// The next editor opens its file picker at once.
     pub attach_on_open: bool,
@@ -476,7 +473,7 @@ impl Mail {
             calendar_settings,
             settings_scroll: ScrollHandle::new(),
             reminding: reminding::Reminding::new(rung),
-            clicks: async_channel::unbounded(),
+            clicks: reminding::Clicks::default(),
             composers: Vec::new(),
             attach_on_open: false,
             waiting_mailto: None,

@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use bemail_engine::{FolderRole, MailService as _};
+use bemail_engine::{EditScope, EventDraft, EventTime, FolderRole, MailService as _, Repeat};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, WindowOptions};
 
-use super::{Config, Layout, Mail, Overlay, View, bind_keys};
+use super::{Config, Layout, Mail, Overlay, Screen, View, bind_keys};
 use crate::demo::{DemoService, Options};
+use crate::service::AppService as _;
 use crate::settings::Settings;
 use crate::transfer::Code;
 
@@ -398,4 +399,159 @@ fn mail_waiting_to_be_sent_can_only_be_cancelled(cx: &mut TestAppContext) {
     app.wait(cx, "draft back", |m| {
         m.ids.is_empty() && m.drafts.len() == before + 1
     });
+}
+
+fn calendar_read(m: &Mail, cx: &gpui_kit::App) -> bool {
+    m.calendar.as_ref().is_some_and(|c| c.read(cx).is_loaded())
+}
+
+impl App {
+    fn wait_cx(
+        &self,
+        cx: &mut TestAppContext,
+        what: &str,
+        done: impl Fn(&Mail, &gpui_kit::App) -> bool,
+    ) {
+        let start = Instant::now();
+        loop {
+            cx.run_until_parked();
+            if self.mail.read_with(cx, |mail, cx| done(mail, cx)) {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "no {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_calendar_opens_by_its_shortcut_and_leaves_mail_alone(cx: &mut TestAppContext) {
+    for layout in [Layout::Mac, Layout::Windows, Layout::Linux] {
+        let app = open(cx, Options::default(), layout);
+        let id = app.open_newest(cx);
+        let m = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        cx.simulate_keystrokes(app.window, &format!("{m}-shift-c"));
+        app.wait_cx(cx, "calendar", calendar_read);
+        app.update(cx, |m, _, _| {
+            assert_eq!(m.screen, Screen::Calendar);
+            assert!(!m.web_wanted());
+        });
+        // Neither from the calendar nor from the window around it.
+        cx.simulate_keystrokes(app.window, &format!("{m}-e delete"));
+        app.update(cx, |m, window, cx| window.focus(&m.focus, cx));
+        cx.simulate_keystrokes(app.window, &format!("{m}-e delete {m}-r"));
+        app.update(cx, |m, _, _| {
+            assert!(m.ids.contains(&id) && m.toast.is_none() && m.composers.is_empty());
+        });
+        cx.simulate_keystrokes(app.window, "escape");
+        app.update(cx, |m, _, _| assert_eq!(m.screen, Screen::Mail));
+    }
+}
+
+/// Saves an event that begins in `minutes` with a reminder already due.
+fn remind_in(app: &App, minutes: i64) -> i64 {
+    let calendar = app.service.calendars().expect("calendars")[0].id;
+    let start = crate::format::now() + minutes * 60;
+    app.service
+        .save_event(
+            EventDraft {
+                event: None,
+                occurrence: 0,
+                calendar,
+                title: "Dentist".into(),
+                location: "Clinic".into(),
+                notes: String::new(),
+                time: EventTime::Timed {
+                    start,
+                    end: start + 1800,
+                    zone: "UTC".into(),
+                },
+                repeat: Repeat::default(),
+                reminders: vec![30],
+            },
+            EditScope::All,
+        )
+        .expect("saved")
+}
+
+fn rings(m: &Mail) -> Option<&super::Toast> {
+    m.toast.as_ref().filter(|t| t.text.contains("Dentist"))
+}
+
+#[gpui_kit::test]
+fn a_reminder_rings_once_and_opens_its_event(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "first message", |m| m.message.is_some());
+    let event = remind_in(&app, 20);
+    app.wait(cx, "reminder", |m| rings(m).is_some());
+    let (event_rung, occurrence) = app.update(cx, |m, _, _| {
+        let toast = m.toast.take().expect("toast");
+        assert!(toast.text.contains("Clinic"), "{}", toast.text);
+        toast.event.expect("event")
+    });
+    assert_eq!(event_rung, event);
+    app.update(cx, |m, window, cx| {
+        m.read_reminders(cx);
+        m.open_event(event, occurrence, window, cx);
+    });
+    app.wait_cx(cx, "event", |m, cx| {
+        let calendar = m.calendar.as_ref().map(|c| c.read(cx));
+        let pane = calendar.and_then(|c| c.pane()).map(|p| p.read(cx));
+        pane.is_some_and(|p| p.is_shown() && p.event() == Some((event, occurrence)))
+    });
+    app.update(cx, |m, _, _| {
+        assert_eq!(m.screen, Screen::Calendar);
+        assert!(rings(m).is_none(), "it rang twice");
+    });
+}
+
+#[gpui_kit::test]
+fn reminders_turned_off_or_long_past_do_not_ring(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "first message", |m| m.message.is_some());
+    remind_in(&app, -120);
+    app.update(cx, |m, _, cx| {
+        assert!(rings(m).is_none());
+        m.settings.reminders = false;
+        cx.notify();
+    });
+    remind_in(&app, 10);
+    app.update(cx, |m, _, cx| m.read_reminders(cx));
+    app.update(cx, |m, _, _| assert!(rings(m).is_none()));
+}
+
+#[gpui_kit::test]
+fn settings_list_the_calendars_and_keep_up(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "accounts", |m| m.accounts_loaded);
+    app.update(cx, |m, window, cx| m.show_calendar_settings(window, cx));
+    let settings = app.mail.read_with(cx, |m, _| m.calendar_settings.clone());
+    let shown = |cx: &mut TestAppContext| settings.read_with(cx, |s, _| s.shown());
+    assert_eq!(shown(cx), 4);
+    let first = app.service.calendars().expect("calendars")[0].clone();
+    app.service
+        .set_calendar_shown(first.id, false)
+        .expect("hidden");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), 3);
+    // An address by hand, first a wrong one.
+    let account = app.service.accounts().expect("accounts")[2].id;
+    let give = |cx: &mut TestAppContext, address: &'static str| {
+        app.update(cx, |_, window, cx| {
+            settings.update(cx, |s, cx| s.give_address(account, address, window, cx))
+        });
+    };
+    give(cx, "http://example.org");
+    assert_eq!(app.service.calendar_url(account), Ok(None));
+    give(cx, "example.org/dav");
+    let start = Instant::now();
+    while app.service.calendar_url(account) != Ok(Some("https://example.org/dav".into())) {
+        cx.run_until_parked();
+        assert!(start.elapsed() < Duration::from_secs(10), "no address");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

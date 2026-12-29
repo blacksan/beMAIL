@@ -15,6 +15,19 @@ use crate::service;
 const TICK: Duration = Duration::from_secs(15);
 const TOAST: Duration = Duration::from_secs(60);
 
+/// Clicks on the system's notifications: an event and its occurrence.
+pub struct Clicks {
+    sender: async_channel::Sender<(EventId, i64)>,
+    receiver: async_channel::Receiver<(EventId, i64)>,
+}
+
+impl Default for Clicks {
+    fn default() -> Self {
+        let (sender, receiver) = async_channel::unbounded();
+        Self { sender, receiver }
+    }
+}
+
 /// What was last read from the calendar.
 #[derive(Default)]
 pub struct Reminding {
@@ -54,7 +67,7 @@ impl Mail {
         })
         .detach();
         // A notification was clicked.
-        let clicks = self.clicks.1.clone();
+        let clicks = self.clicks.receiver.clone();
         cx.spawn_in(window, async move |this, cx| {
             while let Ok((event, occurrence)) = clicks.recv().await {
                 let opened = this.update_in(cx, |this, window, cx| {
@@ -123,7 +136,7 @@ impl Mail {
         }
         let external = self.external;
         let save = self.reminding.rung.to_save();
-        let clicked = self.clicks.0.clone();
+        let clicked = self.clicks.sender.clone();
         cx.background_executor()
             .spawn(async move {
                 // Written down first: rather one lost in a crash than one rung twice.

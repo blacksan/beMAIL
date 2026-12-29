@@ -36,8 +36,8 @@ use gpui_kit::{
 };
 
 use crate::settings::{Settings, ThemeChoice};
-use crate::ui::widgets::{Kind, pill};
 use crate::ui::showcase::Part;
+use crate::ui::widgets::{Kind, pill};
 use crate::ui::{Config, Layout, Mail, Quit};
 
 pub const FONT: &str = "Outfit";
@@ -535,7 +535,10 @@ mod tests {
         assert_eq!(args.mailto.as_deref(), Some("mailto:a@example.com"));
         assert!(parse(&["--layout", "amiga"]).is_err());
         assert!(parse(&["--smoke"]).is_err());
-        assert_eq!(parse(&["--show", "week"]).expect("parse").show, Some(Part::Week));
+        assert_eq!(
+            parse(&["--show", "week"]).expect("parse").show,
+            Some(Part::Week)
+        );
         assert!(parse(&["--show", "moon"]).is_err());
     }
 }

@@ -132,6 +132,27 @@ impl CalendarSettings {
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub fn shown(&self) -> usize {
+        let calendars = self.accounts.iter().flat_map(|a| &a.calendars);
+        calendars.filter(|c| c.shown).count()
+    }
+
+    #[cfg(test)]
+    pub fn give_address(
+        &mut self,
+        id: AccountId,
+        address: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let field = self.addresses[&id].field.clone();
+        field.update(cx, |field, cx| {
+            field.set_value(address.to_string(), window, cx)
+        });
+        self.use_address(id, cx);
+    }
+
     /// Reads it all again, as after `Event::CalendarChanged` or `Event::AccountsChanged`.
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.generation += 1;
