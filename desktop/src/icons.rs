@@ -35,12 +35,14 @@ assets!(
     "clip",
     "options",
     "accounts",
+    "calendar",
     "add",
     "check",
     "lock",
     "cloud",
     "case",
     "downloads",
+    "globe",
     "history",
     "about",
     "qr",
@@ -82,8 +84,11 @@ impl AssetSource for Assets {
 
 /// A single-colour (or duotone, through alpha) icon.
 pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
+    let path = format!("icons/{name}.svg");
+    // A wrong name draws nothing at all, which is easily missed.
+    debug_assert!(FILES.iter().any(|(n, _)| *n == path), "no icon {name}");
     svg()
-        .path(format!("icons/{name}.svg"))
+        .path(path)
         .size(px(size))
         .flex_none()
         .text_color(color)

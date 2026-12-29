@@ -20,6 +20,8 @@ Flags for development:
 | `--demo-empty`, `--demo-offline`, `--demo-bulk N` | First run, offline, a long list |
 | `--search TEXT` | Starts with a search |
 | `--phone` | Starts with "Set up a phone" open |
+| `--show calendar\|week\|event\|event-form\|calendars` | Starts the demo in that part of the calendar, or in its settings |
+| `--demo-conflict` | Starts with a calendar change the server did not take |
 | `--smoke out.json` | Drives the window, writes a report, fails if a check fails |
 
 In the demo, the password `wrong` and a server name containing `unreachable` show the errors. Server settings are found for addresses at `example` domains.
@@ -43,11 +45,17 @@ Add `release-notes/<version>.md`, merge, then run the "Desktop" workflow on `mai
 
 ## Keyboard
 
-Settings lists every shortcut. Ctrl is Cmd on macOS. The main ones: Ctrl+N new, Ctrl+R reply, Ctrl+E archive, Delete, Ctrl+K search, arrows to move through the list, Shift or Ctrl with a click to select several. In the editor: Ctrl+Enter sends, Ctrl+B, I and U format.
+Settings lists every shortcut. Ctrl is Cmd on macOS. The main ones: Ctrl+N new, Ctrl+R reply, Ctrl+E archive, Delete, Ctrl+K search, Ctrl+Shift+C calendar, arrows to move through the list, Shift or Ctrl with a click to select several. In the editor: Ctrl+Enter sends, Ctrl+B, I and U format.
 
 ## Set up a phone
 
 Accounts and Settings have "Set up a phone": a QR code that beMAIL for Android (1.1.0 and later) reads under Add account, Scan a code. It carries IMAP and POP3 accounts (names, addresses, server names, user names), the theme and how often to check. Passwords are never in it and the keychain is not read for it; you type each one on the phone. It does show your addresses and server names, so do not post a picture of it. Nothing is sent over the network. The format is in `src/transfer.rs` and must match the Android app's `TransferCode.kt`.
+
+## Calendar
+
+The engine finds the calendars of each account over CalDAV; Settings, Calendars turns them on and off, chooses where new events go and takes an address by hand. The screen is `src/ui/calendar`, one event and its form are `src/ui/event`, and the demo's calendar is `src/demo/calendar.rs`.
+
+Reminders ring only while the app runs. Each is a system notification and a line in the window, because no system says whether its notification was seen. A click opens the event. What has rung is noted in `reminders.json` beside the settings, so nothing rings twice; a reminder missed while the app was closed rings at the next start, unless the event began more than 15 minutes ago. The rules are in `src/reminders.rs`.
 
 ## HTML mail
 
@@ -60,5 +68,7 @@ Accounts and Settings have "Set up a phone": a QR code that beMAIL for Android (
 
 - Linux needs X11 or XWayland for HTML mail. Without it the mail is shown as plain text.
 - Opening a `mailto:` link while the app is running starts a second copy on Windows and Linux. That copy cannot open the mail and says so.
+- On macOS, notifications only show if the system lets the unsigned app send them; the line in the window always shows. On Windows they carry the name of PowerShell, since the zip installs nothing.
+- Closing the window drops an event form that was not saved.
 - The Windows zip does not register beMAIL as the mail handler.
 - Images embedded in a mail by `cid:` are not shown: the engine interface has no way to fetch them.

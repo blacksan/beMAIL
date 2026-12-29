@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
+use std::time::Duration;
 
 use bemail_engine::*;
 use gpui_kit::{App, AsyncApp, Task};
@@ -16,6 +17,27 @@ pub trait AppService: MailService {
     fn outbox_draft(&self, id: MessageId) -> Option<DraftId>;
     /// Something to tell the user about an account. Cleared by reading it.
     fn take_notice(&self, account: AccountId) -> Option<String>;
+    // ---- the calendar, as in `bemail_engine`'s `calendar::api` ----
+    /// Every calendar of every account that has one.
+    fn calendars(&self) -> Result<Vec<CalendarInfo>>;
+    fn set_calendar_shown(&self, calendar: CalendarId, shown: bool) -> Result<()>;
+    /// Where new events go.
+    fn set_default_calendar(&self, calendar: CalendarId) -> Result<()>;
+    fn calendar_state(&self, account: AccountId) -> Result<CalendarState>;
+    /// The address given by hand, if any.
+    fn calendar_url(&self, account: AccountId) -> Result<Option<String>>;
+    fn set_calendar_url(&self, account: AccountId, url: Option<String>) -> Result<()>;
+    fn set_calendar_enabled(&self, account: AccountId, enabled: bool) -> Result<()>;
+    /// Waits for the servers; `false` if `limit` ran out first.
+    fn refresh_calendars(&self, limit: Duration) -> Result<bool>;
+    fn occurrences(&self, from: Timestamp, to: Timestamp, zone: &str) -> Result<Vec<Occurrence>>;
+    fn event_detail(&self, event: EventId, occurrence: i64, zone: &str) -> Result<EventDetail>;
+    /// Saves here at once and sends in the background, like [`Self::delete_event`].
+    fn save_event(&self, draft: EventDraft, scope: EditScope) -> Result<EventId>;
+    fn delete_event(&self, event: EventId, occurrence: i64, scope: EditScope) -> Result<()>;
+    fn event_reminders(&self, from: Timestamp, to: Timestamp, zone: &str) -> Result<Vec<Reminder>>;
+    fn calendar_conflicts(&self) -> Result<Vec<CalendarConflict>>;
+    fn dismiss_calendar_conflict(&self, conflict: ConflictId) -> Result<()>;
     /// Something wrong with this computer's set-up that the user must know about.
     /// May wait on the system.
     fn warning(&self) -> Option<String> {
@@ -64,6 +86,51 @@ impl AppService for Real {
     }
     fn take_notice(&self, account: AccountId) -> Option<String> {
         self.engine().as_ref().and_then(|e| e.take_notice(account))
+    }
+    fn calendars(&self) -> Result<Vec<CalendarInfo>> {
+        self.with(|e| e.calendars())
+    }
+    fn set_calendar_shown(&self, calendar: CalendarId, shown: bool) -> Result<()> {
+        self.with(|e| e.set_calendar_shown(calendar, shown))
+    }
+    fn set_default_calendar(&self, calendar: CalendarId) -> Result<()> {
+        self.with(|e| e.set_default_calendar(calendar))
+    }
+    fn calendar_state(&self, account: AccountId) -> Result<CalendarState> {
+        self.with(|e| e.calendar_state(account))
+    }
+    fn calendar_url(&self, account: AccountId) -> Result<Option<String>> {
+        self.with(|e| e.calendar_url(account))
+    }
+    fn set_calendar_url(&self, account: AccountId, url: Option<String>) -> Result<()> {
+        self.with(|e| e.set_calendar_url(account, url))
+    }
+    fn set_calendar_enabled(&self, account: AccountId, enabled: bool) -> Result<()> {
+        self.with(|e| e.set_calendar_enabled(account, enabled))
+    }
+    fn refresh_calendars(&self, limit: Duration) -> Result<bool> {
+        self.with(|e| e.refresh_calendars(limit))
+    }
+    fn occurrences(&self, from: Timestamp, to: Timestamp, zone: &str) -> Result<Vec<Occurrence>> {
+        self.with(|e| e.occurrences(from, to, zone))
+    }
+    fn event_detail(&self, event: EventId, occurrence: i64, zone: &str) -> Result<EventDetail> {
+        self.with(|e| e.event_detail(event, occurrence, zone))
+    }
+    fn save_event(&self, draft: EventDraft, scope: EditScope) -> Result<EventId> {
+        self.with(|e| e.save_event(draft, scope))
+    }
+    fn delete_event(&self, event: EventId, occurrence: i64, scope: EditScope) -> Result<()> {
+        self.with(|e| e.delete_event(event, occurrence, scope))
+    }
+    fn event_reminders(&self, from: Timestamp, to: Timestamp, zone: &str) -> Result<Vec<Reminder>> {
+        self.with(|e| e.reminders(from, to, zone))
+    }
+    fn calendar_conflicts(&self) -> Result<Vec<CalendarConflict>> {
+        self.with(|e| e.calendar_conflicts())
+    }
+    fn dismiss_calendar_conflict(&self, conflict: ConflictId) -> Result<()> {
+        self.with(|e| e.dismiss_calendar_conflict(conflict))
     }
     fn warning(&self) -> Option<String> {
         // Reading a key that is not there succeeds where the keychain works.
