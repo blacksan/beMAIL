@@ -11,7 +11,7 @@ mod week;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bemail_engine::{AccountId, CalendarConflict, EditScope, EventId, Occurrence, Timestamp};
+use bemail_engine::{AccountId, CalendarConflict, EditScope, EventId, Timestamp};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
@@ -569,7 +569,11 @@ impl CalendarScreen {
         } else {
             ("Previous month", "Next month")
         };
-        let arrow = |id, label, name| icon_button(&t, id, label, name, 42., t.bg, t.ink);
+        let arrow = |id, label, turn: f32| {
+            let half = Transformation::rotate(percentage(turn));
+            round(&t, id, label, 42., t.bg)
+                .child(icon("line-chevron", 22., t.ink).with_transformation(half))
+        };
         let new_event = self.loaded.as_ref().is_some_and(|l| l.can_create());
         bar(&t)
             .h(px(64.))
@@ -597,11 +601,11 @@ impl CalendarScreen {
             )
             .when(events, |d| {
                 d.child(
-                    arrow("calendar-previous", steps.0, "line-back")
+                    arrow("calendar-previous", steps.0, 0.5)
                         .on_click(cx.listener(|this, _, window, cx| this.page(-1, window, cx))),
                 )
                 .child(
-                    arrow("calendar-next", steps.1, "line-chevron")
+                    arrow("calendar-next", steps.1, 0.)
                         .on_click(cx.listener(|this, _, window, cx| this.page(1, window, cx))),
                 )
                 .child(
@@ -700,12 +704,6 @@ impl CalendarScreen {
             },
         }
     }
-}
-
-/// How an event is coloured on the theme's cards: a tint to fill, and its own colour.
-fn tints(loaded: &Loaded, o: &Occurrence, theme: &Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    let colour = crate::theme::hex(loaded.colour(o));
-    (colour.opacity(if theme.dark { 0.30 } else { 0.20 }), colour)
 }
 
 /// The shortcuts for messages must not reach the mail that is out of sight.

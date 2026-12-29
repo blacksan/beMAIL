@@ -70,10 +70,7 @@ impl CalendarScreen {
         let used = bars.shown.iter().map(|b| b.lane + 1).max().unwrap_or(0);
         let lines = if crowded { MOST_LINES } else { used };
         let chips: Vec<_> = (bars.shown.iter())
-            .map(|bar| {
-                self.bar_chip("calendar-whole", loaded, bar, 2., cx)
-                    .tab_index(0)
-            })
+            .map(|bar| self.bar_chip("calendar-whole", loaded, bar, 2., true, cx))
             .collect();
         let more: Vec<_> = (bars.hidden.iter().enumerate())
             .filter(|(_, hidden)| **hidden > 0)
@@ -120,23 +117,43 @@ impl CalendarScreen {
                     .map(|slot| {
                         let o = &loaded.occurrences[slot.occurrence];
                         let share = 1. / slot.columns as f32;
-                        self.chip(
-                            ("calendar-slot", slot.occurrence),
-                            loaded,
-                            o,
-                            true,
-                            true,
-                            cx,
-                        )
-                        .tab_index(0)
-                        .absolute()
-                        .top(minute(slot.from))
-                        .h(minute(slot.to - slot.from) - px(1.))
-                        .left(relative(slot.column as f32 * share))
-                        .w(relative(share))
+                        let title = view::title(o).to_string();
+                        // Where it stands says when it is; there is room for that in words
+                        // too if it lasts.
+                        let words = if slot.to - slot.from < 60 {
+                            div().truncate().child(title)
+                        } else {
+                            let time = crate::format::clock(o.start, &self.zone);
+                            div()
+                                .py(px(2.))
+                                .child(
+                                    div()
+                                        .line_height(px(15.))
+                                        // Beside another there is no width to wrap words in.
+                                        .when(slot.columns > 1, |d| d.truncate())
+                                        .child(title),
+                                )
+                                .child(div().text_size(px(11.)).text_color(t.mut_).child(time))
+                        };
+                        let id = ("calendar-slot", slot.occurrence);
+                        div()
+                            .absolute()
+                            .top(minute(slot.from) + px(1.))
+                            .h(minute(slot.to - slot.from) - px(1.))
+                            .left(relative(slot.column as f32 * share))
+                            .w(relative(share))
+                            .pl(px(2.))
+                            .pr(px(1.))
+                            .child(
+                                self.chip(id, loaded, o, (true, true), words, cx)
+                                    .size_full()
+                                    .tab_index(0),
+                            )
                     })
                     .collect();
                 line(div(), ix)
+                    // An event over midnight is in two columns.
+                    .id(("calendar-column", ix))
                     .flex_1()
                     .min_w_0()
                     .relative()
