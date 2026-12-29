@@ -574,7 +574,7 @@ impl Mail {
                         cx,
                     );
                 }
-                Event::AccountsChanged | Event::DraftsChanged => {}
+                Event::AccountsChanged | Event::DraftsChanged | Event::CalendarChanged => {}
             }
         }
         if !arrivals.is_empty() && self.settings.notifications && self.external {

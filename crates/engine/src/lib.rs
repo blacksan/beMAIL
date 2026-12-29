@@ -2,6 +2,7 @@
 
 pub mod api;
 mod auth;
+mod calendar;
 mod compose;
 mod discover;
 mod engine;
@@ -16,6 +17,7 @@ mod smtp;
 mod store;
 
 pub use api::*;
+pub use calendar::api::*;
 pub use engine::{AddStep, Engine, EngineOptions};
 #[cfg(all(feature = "keychain", not(target_os = "android")))]
 pub use secrets::KeychainSecrets;
