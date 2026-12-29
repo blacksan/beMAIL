@@ -21,6 +21,7 @@ import com.bemail.core.ui.reporting
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 const val FILTER_ALL = "all"
 const val FILTER_UNREAD = "unread"
@@ -41,6 +43,9 @@ private const val ACCOUNT = "account:"
 
 /** The shortest time the refresh indicator stays: it only leaves properly once the screen has drawn it. */
 const val MIN_REFRESH_MILLIS = 600L
+
+/** The indicator never stays longer; a slower check goes on without it. */
+const val MAX_REFRESH_MILLIS = 5_000L
 
 /** Rows read above and below what is on screen. */
 private const val MARGIN = 40
@@ -207,7 +212,9 @@ class MailListViewModel(
         viewModelScope.launch {
             try {
                 val shortest = launch { delay(MIN_REFRESH_MILLIS) }
-                repository.refresh()?.let { messenger.show(it) }
+                val check = async { repository.refresh() }
+                // The limit holds whatever the check is waiting for.
+                withTimeoutOrNull(MAX_REFRESH_MILLIS) { check.await() }?.let { messenger.show(it) }
                 shortest.join()
             } finally {
                 controls.update { it.copy(refreshing = false) }

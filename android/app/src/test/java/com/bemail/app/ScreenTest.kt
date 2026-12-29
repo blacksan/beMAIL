@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -295,9 +296,11 @@ class ScreenTest {
     }
 
     @Test
-    fun privacy() {
-        show(InboxKey, MoreKey, PrivacyKey, dark = false)
-        picture("privacy_light")
+    fun tappingTheVersionLooksForAnUpdate() {
+        show(InboxKey, MoreKey, dark = false)
+        compose.onNodeWithText("beMAIL ${BuildConfig.VERSION_NAME}").performScrollTo().performClick()
+        assertEquals(1, updates.advanced)
+        compose.onNodeWithText("About", ignoreCase = true).assertDoesNotExist()
     }
 
     @Test

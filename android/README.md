@@ -16,7 +16,8 @@ with an app password. Browser sign-in (Gmail, Outlook) is not built; the screens
 - Opening and saving attachments; `mailto:` links and sharing into the app
 - IMAP push while the app is open, a background check with WorkManager, notifications with a channel per account
 
-Privacy: see [PRIVACY.md](PRIVACY.md).
+Privacy: see [PRIVACY.md](PRIVACY.md). The licence texts of the parts beMAIL uses are inside the APK, under
+`assets/licenses`.
 
 ## Certificates and passwords
 

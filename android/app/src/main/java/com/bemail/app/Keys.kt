@@ -61,9 +61,3 @@ data object ScanKey : NavKey
 /** What a scanned code holds. */
 @Serializable
 data class ImportKey(val code: String) : NavKey
-
-@Serializable
-data object LicencesKey : NavKey
-
-@Serializable
-data object PrivacyKey : NavKey

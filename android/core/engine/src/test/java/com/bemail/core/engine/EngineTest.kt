@@ -182,7 +182,8 @@ class EngineTest {
         val repository = EngineMailRepository(engine, EngineDraftRepository(engine, InMemoryDraftRepository()))
         assertNull(repository.refresh())
         finished = false
-        assertEquals("Still checking. New mail will appear as it arrives.", repository.refresh())
+        // One that takes longer is not worth a message.
+        assertNull(repository.refresh())
     }
 
     @Test
