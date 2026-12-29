@@ -4,7 +4,6 @@
 mod agenda;
 mod dialog;
 mod month;
-mod stub;
 #[cfg(test)]
 mod tests;
 mod week;
@@ -15,16 +14,18 @@ use std::time::Duration;
 use bemail_engine::{AccountId, CalendarConflict, EditScope, EventId, Occurrence, Timestamp};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Pixels,
-    ScrollHandle, Size, Subscription, Window, actions, canvas, div, px, size,
+    Animation, AnimationExt, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
+    KeyBinding, Pixels, ScrollHandle, Size, Stateful, Subscription, Transformation, Window,
+    actions, canvas, div, percentage, px, size,
 };
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 
-use self::stub::{EventPane, EventPaneEvent, EventStart};
-use super::widgets::{Kind, SEMIBOLD, bar, chip, disc, icon_button, pill};
+use super::event::{EventPane, EventPaneEvent, EventStart};
+use super::widgets::{Kind, SEMIBOLD, bar, chip, disc, icon_button, pill, round};
 use super::{CheckMail, Escape};
 use crate::calendar_view::{self as view, Content, Loaded, Range, plus};
+use crate::icons::icon;
 use crate::service::{self, Service};
 use crate::theme::Theme;
 
@@ -217,18 +218,24 @@ impl CalendarScreen {
             to_morning: true,
             agenda: ScrollHandle::new(),
         };
-        this.refresh(cx);
+        this.read(cx);
         this.look_on_servers(cx);
         this
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = theme;
+        if let Some(pane) = &self.pane {
+            pane.view.update(cx, |view, cx| view.set_theme(theme, cx));
+        }
         cx.notify();
     }
 
     /// Reads everything again, as after `Event::CalendarChanged`.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if let Some(pane) = &self.pane {
+            pane.view.update(cx, |view, cx| view.refresh(cx));
+        }
         self.read(cx);
     }
 
@@ -468,7 +475,7 @@ impl CalendarScreen {
             }
             match event {
                 EventPaneEvent::Closed => this.show(Next::Close, window, cx),
-                EventPaneEvent::Changed => this.refresh(cx),
+                EventPaneEvent::Changed => this.read(cx),
             }
         });
         self.pane = Some(Pane {
@@ -562,7 +569,7 @@ impl CalendarScreen {
         } else {
             ("Previous month", "Next month")
         };
-        let round = |id, label, name| icon_button(&t, id, label, name, 42., t.bg, t.ink);
+        let arrow = |id, label, name| icon_button(&t, id, label, name, 42., t.bg, t.ink);
         let new_event = self.loaded.as_ref().is_some_and(|l| l.can_create());
         bar(&t)
             .h(px(64.))
@@ -590,11 +597,11 @@ impl CalendarScreen {
             )
             .when(events, |d| {
                 d.child(
-                    round("calendar-previous", steps.0, "line-back")
+                    arrow("calendar-previous", steps.0, "line-back")
                         .on_click(cx.listener(|this, _, window, cx| this.page(-1, window, cx))),
                 )
                 .child(
-                    round("calendar-next", steps.1, "line-chevron")
+                    arrow("calendar-next", steps.1, "line-chevron")
                         .on_click(cx.listener(|this, _, window, cx| this.page(1, window, cx))),
                 )
                 .child(
@@ -632,29 +639,29 @@ impl CalendarScreen {
             })
     }
 
-    fn refresh_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn refresh_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let (label, colour) = if self.refreshing {
             ("Checking the calendar", t.pri)
         } else {
             ("Check the calendar now", t.ink)
         };
-        let button = icon_button(&t, "calendar-refresh", label, "sync", 42., t.bg, colour)
-            .on_click(cx.listener(|this, _, _, cx| this.check(cx)));
-        if self.refreshing {
-            use gpui_kit::{Animation, AnimationExt, pulsating_between};
-            button
+        // Only the picture moves: the button has to stay the same one to keep the focus.
+        let picture = icon("sync", 24., colour);
+        let picture = if self.refreshing {
+            picture
                 .with_animation(
                     "calendar-refreshing",
-                    Animation::new(Duration::from_millis(900))
-                        .repeat()
-                        .with_easing(pulsating_between(0.35, 1.)),
-                    |button, value| button.opacity(value),
+                    Animation::new(Duration::from_millis(900)).repeat(),
+                    |icon, turn| icon.with_transformation(Transformation::rotate(percentage(turn))),
                 )
                 .into_any_element()
         } else {
-            button.into_any_element()
-        }
+            picture.into_any_element()
+        };
+        round(&t, "calendar-refresh", label, 42., t.bg)
+            .child(picture)
+            .on_click(cx.listener(|this, _, _, cx| this.check(cx)))
     }
 
     fn body(&self, shape: Shape, loaded: &Arc<Loaded>, cx: &mut Context<Self>) -> Div {
