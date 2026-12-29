@@ -5,7 +5,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, ClickEvent, Context, Div, Role, Stateful, Window, div, px, relative};
 use jiff::civil::Date;
 
-use super::{CalendarScreen, tints};
+use super::CalendarScreen;
 use crate::calendar_view::{self as view, Bar, Loaded, plus, same_month};
 use crate::theme::hex;
 use crate::ui::widgets::{MEDIUM, SEMIBOLD, card};
@@ -97,65 +97,77 @@ impl CalendarScreen {
             .child(day.day().to_string())
     }
 
-    /// An event in a cell or across several.
+    /// An event as a coloured block with its words.
     pub(super) fn chip(
         &self,
         id: (&'static str, usize),
         loaded: &Loaded,
         o: &Occurrence,
-        starts: bool,
-        ends: bool,
+        ends: (bool, bool),
+        words: Div,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let t = self.theme;
-        let (fill, colour) = tints(loaded, o, &t);
-        let showing =
-            (self.pane.as_ref()).is_some_and(|p| p.showing == Some((o.event, o.occurrence)));
+        let colour = hex(loaded.colour(o));
+        // Opaque, as the lines of the grid run under it.
+        let fill = |strength: f32| t.s1.blend(colour.opacity(strength));
+        let (rest, hover) = if t.dark { (0.3, 0.42) } else { (0.2, 0.32) };
         let (event, occurrence) = (o.event, o.occurrence);
-        let label = view::brief(o, &self.zone);
+        let showing = (self.pane.as_ref()).is_some_and(|p| p.showing == Some((event, occurrence)));
         div()
             .id(id)
             .role(Role::Button)
-            .aria_label(label.clone())
+            .aria_label(view::brief(o, &self.zone))
             .occlude()
             .cursor_pointer()
             .overflow_hidden()
             .flex()
-            .bg(fill)
-            .hover(move |s| s.bg(colour.opacity(0.42)))
-            .when(starts, |d| d.rounded_l(px(6.)))
-            .when(ends, |d| d.rounded_r(px(6.)))
+            .bg(fill(rest))
+            .hover(|s| s.bg(fill(hover)))
+            .focus_visible(|s| s.border_color(t.ink))
+            .when(ends.0, |d| d.rounded_l(px(6.)))
+            .when(ends.1, |d| d.rounded_r(px(6.)))
             .border_1()
-            .border_color(if showing { t.ink } else { fill.opacity(0.) })
-            .when(starts, |d| d.child(div().w(px(4.)).flex_none().bg(colour)))
+            .border_color(if showing { t.ink } else { fill(rest) })
+            .when(ends.0, |d| d.child(div().w(px(4.)).flex_none().bg(colour)))
             .text_size(px(12.))
             .font_weight(MEDIUM)
             .text_color(t.ink)
             .when(o.tentative, |d| d.italic())
             .when(o.cancelled, |d| d.line_through().text_color(t.mut_))
-            .child(div().flex_1().min_w_0().px(px(5.)).truncate().child(label))
+            .child(words.flex_1().min_w_0().px(px(5.)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.go(super::Next::Show(event, occurrence), window, cx)
             }))
     }
 
-    /// Puts a bar over its days, `top` pixels down.
+    /// Puts an event over its days, `top` pixels down.
     pub(super) fn bar_chip(
         &self,
         id: &'static str,
         loaded: &Loaded,
         bar: &Bar,
         top: f32,
+        tab: bool,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Div {
         let o = &loaded.occurrences[bar.occurrence];
         let sevenths = |n: usize| relative(n as f32 / 7.);
-        self.chip((id, bar.occurrence), loaded, o, bar.starts, bar.ends, cx)
+        let words = div().truncate().child(view::brief(o, &self.zone));
+        let ends = (bar.starts, bar.ends);
+        div()
             .absolute()
             .top(px(top + bar.lane as f32 * LINE))
             .left(sevenths(bar.first))
             .w(sevenths(bar.last + 1 - bar.first))
             .h(px(LINE - 2.))
+            .when(bar.starts, |d| d.pl(px(3.)))
+            .when(bar.ends, |d| d.pr(px(2.)))
+            .child(
+                self.chip((id, bar.occurrence), loaded, o, ends, words, cx)
+                    .size_full()
+                    .when(tab, |d| d.tab_index(0)),
+            )
     }
 
     pub(super) fn more(
@@ -254,7 +266,7 @@ impl CalendarScreen {
             .iter()
             .map(|bar| {
                 let dim = (bar.first..=bar.last).all(|ix| outside(plus(start, ix as i64)));
-                self.bar_chip("calendar-chip", loaded, bar, FIRST_LINE, cx)
+                self.bar_chip("calendar-chip", loaded, bar, FIRST_LINE, false, cx)
                     .when(dim, |d| d.opacity(0.5))
             })
             .collect();

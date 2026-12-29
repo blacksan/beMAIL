@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bemail_engine::MailService as _;
+use bemail_engine::{MailService as _, Occurrence};
 use gpui_kit::{
     AnyWindowHandle, Bounds, KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent,
     MouseUpEvent, Point, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, point,
