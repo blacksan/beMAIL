@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -15,7 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -35,6 +37,7 @@ import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.AccountKind
 import com.bemail.core.model.AccountSetup
 import com.bemail.core.model.AddStage
+import com.bemail.core.model.Address
 import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.Draft
 import com.bemail.core.model.DraftAttachment
@@ -215,14 +218,83 @@ class ScreenTest {
     }
 
     @Test
-    fun accounts() {
-        show(InboxKey, AccountsKey)
-        picture("accounts_dark")
+    fun accountsAreFirstOnMore() {
+        show(InboxKey, MoreKey)
+        compose.onNodeWithText("personal@example.com").assertIsDisplayed()
+        compose.onNodeWithText("Add account").assertIsDisplayed()
+        picture("more_dark")
+    }
+
+    @Test
+    fun calendarTab() {
+        show(InboxKey)
+        compose.onNodeWithContentDescription("Calendar").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("No calendar yet").assertIsDisplayed()
+        picture("calendar_dark")
+    }
+
+    /** The longest label of the bar, where there is least room for it. */
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-420dpi")
+    fun calendarNarrowWithLargeText() {
+        show(InboxKey, CalendarKey, dark = false, fontScale = 1.3f)
+        picture("calendar_360_font130")
+    }
+
+    /** Someone to suggest: the sample mail has nobody whose address begins like these. */
+    private fun withBrians() = env { sample ->
+        val people = listOf(
+            Address("Brian Kariuki", "briankariu@gmail.com"),
+            Address("Brian Kariuki", "brian.kariuki@icta.go.ke"),
+            Address("Brenda Njeri", "brenda@example.org"),
+        )
+        object : MailRepository by sample {
+            override suspend fun suggest(prefix: String) = people.filter { it.email.startsWith(prefix) }
+            override fun contact(email: String) = people.firstOrNull { it.email == email } ?: sample.contact(email)
+        }
+    }
+
+    private fun typeRecipient(text: String) {
+        compose.onNodeWithContentDescription("To recipients").performTextInput(text)
+        compose.waitUntil(5_000) {
+            // The pause before looking up is counted on the main looper.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            compose.onAllNodesWithTag("suggestions").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun recipientsAreSuggested() {
+        show(InboxKey, ComposeKey(ComposeMode.NEW), env = withBrians())
+        typeRecipient("br")
+        compose.onNodeWithText("brenda@example.org").assertIsDisplayed()
+        picture("suggest_dark")
+        compose.onNodeWithText("brian.kariuki@icta.go.ke").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("suggestions").assertDoesNotExist()
+        compose.onNodeWithText("Brian Kariuki").assertIsDisplayed()
+        compose.onNodeWithContentDescription("To recipients").assertIsFocused()
+    }
+
+    @Test
+    fun recipientSuggestionsLight() {
+        show(InboxKey, ComposeKey(ComposeMode.NEW), dark = false, env = withBrians())
+        typeRecipient("br")
+        picture("suggest_light")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-420dpi")
+    fun recipientSuggestionsNarrowWithLargeText() {
+        show(InboxKey, ComposeKey(ComposeMode.NEW), fontScale = 1.3f, env = withBrians())
+        typeRecipient("br")
+        picture("suggest_360_font130")
     }
 
     @Test
     fun addProvider() {
-        show(InboxKey, AccountsKey, AddProviderKey)
+        show(InboxKey, MoreKey, AddProviderKey)
         picture("add_provider_dark")
     }
 
@@ -257,7 +329,7 @@ class ScreenTest {
 
     @Test
     fun shareCode() {
-        show(InboxKey, AccountsKey, ShareKey)
+        show(InboxKey, MoreKey, ShareKey)
         compose.onNodeWithContentDescription("Code with your account settings").assertIsDisplayed()
         picture("share_dark")
     }
@@ -298,7 +370,8 @@ class ScreenTest {
     @Test
     fun tappingTheVersionLooksForAnUpdate() {
         show(InboxKey, MoreKey, dark = false)
-        compose.onNodeWithText("beMAIL ${BuildConfig.VERSION_NAME}").performScrollTo().performClick()
+        compose.onNodeWithTag("moreList").performScrollToNode(hasText("beMAIL ${BuildConfig.VERSION_NAME}"))
+        compose.onNodeWithText("beMAIL ${BuildConfig.VERSION_NAME}").performClick()
         assertEquals(1, updates.advanced)
         compose.onNodeWithText("About", ignoreCase = true).assertDoesNotExist()
     }

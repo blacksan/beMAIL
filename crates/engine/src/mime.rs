@@ -13,6 +13,8 @@ pub(crate) struct Parsed {
     pub from: Address,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
+    /// Only mail the user sent says this.
+    pub bcc: Vec<Address>,
     pub reply_to: Vec<Address>,
     pub date: Option<Timestamp>,
     pub text: String,
@@ -143,6 +145,7 @@ pub(crate) fn parse(raw: &[u8]) -> Parsed {
             .unwrap_or_default(),
         to: addresses(message.to()),
         cc: addresses(message.cc()),
+        bcc: addresses(message.bcc()),
         reply_to: addresses(message.reply_to()),
         date,
         text,

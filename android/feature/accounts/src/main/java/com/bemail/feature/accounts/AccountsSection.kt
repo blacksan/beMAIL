@@ -2,16 +2,12 @@ package com.bemail.feature.accounts
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,11 +31,7 @@ import com.bemail.core.data.AccountManager
 import com.bemail.core.data.MailRepository
 import com.bemail.core.designsystem.component.AppCard
 import com.bemail.core.designsystem.component.CardRow
-import com.bemail.core.designsystem.component.HidingTopBarScaffold
-import com.bemail.core.designsystem.component.PillIconButton
-import com.bemail.core.designsystem.component.PillTopBar
 import com.bemail.core.designsystem.component.RowDivider
-import com.bemail.core.designsystem.component.ScreenFab
 import com.bemail.core.designsystem.component.SectionLabel
 import com.bemail.core.designsystem.component.Tag
 import com.bemail.core.designsystem.component.TintedIcon
@@ -98,8 +90,9 @@ private fun icon(account: Account): ImageVector = when (account.kind) {
     AccountKind.POP3 -> BeIcons.Device
 }
 
+/** The accounts and what can be done with them, as one section of a page. */
 @Composable
-fun AccountsScreen(
+fun AccountsSection(
     viewModel: AccountsViewModel,
     onCheckMail: () -> Unit,
     onOpenAccount: (Account) -> Unit,
@@ -107,57 +100,44 @@ fun AccountsScreen(
     onShare: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
     val scheme = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize()) {
-        HidingTopBarScaffold(
-            listState = listState,
-            extraBottom = 64.dp,
-            topBar = {
-                PillTopBar(
-                    "Accounts",
-                    subtitle = state.checked,
-                    navigation = { TintedIcon(BeIcons.Mail, scheme.primary, size = 52.dp, iconSize = 28.dp) },
-                    action = { PillIconButton(BeIcons.Sync, "Check mail now", onCheckMail) },
+    Column {
+        SectionLabel("Accounts")
+        state.downloading?.let { (account, progress) -> Progress(account, progress) }
+        AppCard(Modifier.padding(horizontal = 16.dp)) {
+            state.accounts.forEach { line ->
+                AccountRow(line) { onOpenAccount(line.account) }
+                RowDivider()
+            }
+            CardRow(
+                "Add account",
+                "Or scan a code from another device",
+                onClick = onAddAccount,
+                leading = { TintedIcon(BeIcons.Add, scheme.primary) },
+            )
+            RowDivider()
+            CardRow(
+                "Set up another device",
+                "Shows a code, without passwords",
+                onClick = onShare,
+                leading = { TintedIcon(BeIcons.Qr, scheme.primary) },
+            )
+            RowDivider()
+            CardRow(
+                "Check mail now",
+                state.checked,
+                onClick = onCheckMail,
+                leading = { TintedIcon(BeIcons.Sync, scheme.primary) },
+            )
+            state.storage?.let { bytes ->
+                RowDivider()
+                CardRow(
+                    "Mail on this phone",
+                    fileSize(bytes),
+                    leading = { TintedIcon(BeIcons.Device, scheme.primary) },
                 )
-            },
-        ) { padding ->
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
-                state.downloading?.let { (account, progress) -> item(key = "progress") { Progress(account, progress) } }
-                item(key = "accounts") {
-                    SectionLabel("Your accounts")
-                    AppCard(Modifier.padding(horizontal = 16.dp)) {
-                        state.accounts.forEachIndexed { i, line ->
-                            if (i > 0) RowDivider()
-                            AccountRow(line) { onOpenAccount(line.account) }
-                        }
-                    }
-                }
-                item(key = "share") {
-                    SectionLabel("Another device")
-                    AppCard(Modifier.padding(horizontal = 16.dp)) {
-                        CardRow(
-                            "Set up another device",
-                            "Shows a code to scan there, without passwords",
-                            onClick = onShare,
-                            leading = { TintedIcon(BeIcons.Qr, scheme.primary) },
-                        )
-                    }
-                }
-                state.storage?.let { bytes ->
-                    item(key = "storage") {
-                        SectionLabel("Storage")
-                        AppCard(Modifier.padding(horizontal = 16.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Mail on this phone", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                                Text(fileSize(bytes), style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                            }
-                        }
-                    }
-                }
             }
         }
-        ScreenFab("Add account", BeIcons.Add, onAddAccount)
     }
 }
 
@@ -176,7 +156,7 @@ private fun Bar(fraction: Float) {
 @Composable
 private fun Progress(account: Account, progress: AccountStatus.Syncing) {
     val scheme = MaterialTheme.colorScheme
-    AppCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
+    AppCard(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Icon(LineIcons.Scallop, contentDescription = null, Modifier.size(60.dp), tint = scheme.primary)

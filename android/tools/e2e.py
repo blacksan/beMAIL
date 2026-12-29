@@ -275,6 +275,21 @@ def run(servers):
     time.sleep(3)
     back()
 
+    step("recipients are suggested from the mail")
+    tap("Compose", exact=True, pause=3)
+    tap_node(scroll_to_field("To recipients")[0], 1)
+    shell("input text car")
+    expect(CAROL, seconds=30)
+    shot("suggestions")
+    tap(CAROL, pause=3)
+    # The chip shows the name; the list is gone, and what was typed with it.
+    expect("Carol Example", exact=True)
+    assert not find(CAROL) and not find("car", exact=True), "the suggestions stayed"
+    shot("suggestion_chosen")
+    hide_keyboard()
+    tap("Discard draft", exact=True, pause=3)
+    expect("All inboxes")
+
     step("archive")
     open_message("Archive me e2e")
     tap("Archive", exact=True)
@@ -315,9 +330,9 @@ def run(servers):
     shot("restarted")
 
     step("wrong password")
-    tab("Accounts")
-    expect("Mail on this phone")
-    shot("accounts")
+    tab("More")
+    expect("Add account")
+    shot("more")
     tap("Add account")
     scroll_to("Other, IMAP")
     tap("Other, IMAP")
@@ -349,7 +364,7 @@ def run(servers):
     shell("cmd connectivity airplane-mode enable")
     time.sleep(2)
     shell("cmd connectivity airplane-mode disable")
-    expect("Your accounts", seconds=90)
+    expect("Set up another device", seconds=90)
     assert servers.flaky.count > 1
     shot("two_accounts")
     tab("Inbox")
@@ -365,8 +380,9 @@ def motion(servers):
     step("scrolling hides the header, scrolling back shows it")
     for n in range(15):
         servers.dovecot.deliver(ALICE, mail(f"Filler {n}", ALICE, "To make the list long.", minutes_ago=90 + n))
-    tab("Accounts")
-    tap("Check mail now", exact=True, pause=10)
+    tab("More")
+    scroll_to("Check mail now")
+    tap("Check mail now", pause=10)
     tab("Inbox")
     expect("Filler 0")
     shell("input swipe 540 1700 540 900 400")
@@ -424,7 +440,7 @@ def motion(servers):
 
 def another_device(servers):
     step("the code for another device, read from a picture of the screen")
-    tab("Accounts")
+    tab("More")
     scroll_to("Set up another device")
     tap("Set up another device", pause=4)
     expect("Code with your account settings")

@@ -15,7 +15,7 @@ data object StarredKey : NavKey
 data object FoldersKey : NavKey
 
 @Serializable
-data object AccountsKey : NavKey
+data object CalendarKey : NavKey
 
 @Serializable
 data object MoreKey : NavKey
