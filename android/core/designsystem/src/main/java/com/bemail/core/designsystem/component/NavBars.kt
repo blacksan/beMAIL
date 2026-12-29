@@ -99,7 +99,7 @@ private fun PillTab(item: NavItem, selected: Boolean, onClick: () -> Unit, modif
         ) {
             val d = LocalDensity.current
             // The label must fit at 360 dp, so its font scale is capped.
-            CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(1.15f))) {
+            CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(1.1f))) {
                 Text(
                     item.label,
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize),
@@ -107,7 +107,7 @@ private fun PillTab(item: NavItem, selected: Boolean, onClick: () -> Unit, modif
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics {},
+                    modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {},
                 )
             }
         }
