@@ -232,6 +232,20 @@ impl CalendarScreen {
         self.read(cx);
     }
 
+    /// Whether the calendar has been read once.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded.is_some()
+    }
+
+    pub fn chosen(&self) -> Date {
+        self.chosen
+    }
+
+    /// The event or form on the right.
+    pub fn pane(&self) -> Option<&Entity<EventPane>> {
+        self.pane.as_ref().map(|pane| &pane.view)
+    }
+
     /// Shows an event and its day, as from a reminder.
     pub fn open(
         &mut self,
@@ -386,7 +400,7 @@ impl CalendarScreen {
         self.choose(self.today, window, cx);
     }
 
-    fn set_week(&mut self, week: bool, cx: &mut Context<Self>) {
+    pub fn set_week(&mut self, week: bool, cx: &mut Context<Self>) {
         self.to_morning |= week && !self.week;
         self.week = week;
         cx.notify();
@@ -464,7 +478,7 @@ impl CalendarScreen {
         });
     }
 
-    fn new_event(&mut self, day: Date, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn new_event(&mut self, day: Date, window: &mut Window, cx: &mut Context<Self>) {
         self.choose_quietly(day, cx);
         self.go(Next::New(day), window, cx);
     }

@@ -48,5 +48,14 @@ shot inbox-light --theme light
 shot html-mail --theme dark --search newsletter
 shot phone-dark --theme dark --phone
 shot phone-light --theme light --phone
+shot calendar-dark --theme dark --show calendar
+shot calendar-light --theme light --show calendar
+shot calendar-week --theme dark --show week
+shot calendar-conflict --theme light --show calendar --demo-conflict
+shot event-dark --theme dark --show event
+shot event-light --theme light --show event
+shot event-form-dark --theme dark --show event-form
+shot event-form-light --theme light --show event-form
+shot calendars --theme light --show calendars
 shot editor --theme light "mailto:someone@example.com?subject=Hello&body=A%20first%20line"
 ls -l "$out"

@@ -16,6 +16,7 @@ mod phone;
 mod reader;
 mod reminding;
 mod settings_screen;
+pub mod showcase;
 #[cfg(test)]
 mod tests;
 pub mod widgets;
@@ -31,7 +32,7 @@ use bemail_engine::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, KeyBinding, ScrollHandle, ScrollStrategy, Subscription,
+    App, Context, Entity, FocusHandle, Focusable as _, KeyBinding, ScrollHandle, ScrollStrategy, Subscription,
     Task, UniformListScrollHandle, WeakEntity, Window, actions, div, px,
 };
 use gpui_webview::WebView;
