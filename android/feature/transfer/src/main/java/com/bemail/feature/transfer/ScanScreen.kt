@@ -121,7 +121,7 @@ fun ScanScreen(onBack: () -> Unit, onScanned: (String) -> Unit) {
                                 Modifier.widthIn(max = 420.dp).fillMaxWidth(),
                             )
                             Text(
-                                hint ?: "Hold the camera over the code. On the other device it is under Accounts, Set up another device.",
+                                hint ?: "Hold the camera over the code. On the other device it is under More, Set up another device.",
                                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (hint == null) scheme.onSurface else scheme.error,

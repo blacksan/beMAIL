@@ -44,6 +44,12 @@ data class ComposeArgs(val mode: ComposeMode, val messageId: String? = null, val
 
 enum class Field { TO, CC, BCC }
 
+/** People to offer under [field], for what had been [typed] when they were looked up. */
+data class Suggestions(val field: Field, val typed: String, val people: List<Address>)
+
+private const val MAX_SUGGESTIONS = 5
+internal const val SUGGEST_DELAY_MS = 80L
+
 data class ComposeState(
     val draft: Draft? = null,
     val accounts: List<Account> = emptyList(),
@@ -57,6 +63,7 @@ data class ComposeState(
     val closed: Boolean = false,
     /** It may have been sent before, so sending again is asked first. */
     val confirmResend: Boolean = false,
+    val suggestions: Suggestions? = null,
 ) {
     val from: Account? get() = accounts.firstOrNull { it.id == draft?.accountId }
 }
@@ -93,6 +100,7 @@ class ComposeViewModel(
     private val _state = MutableStateFlow(ComposeState())
     val state: StateFlow<ComposeState> = _state.asStateFlow()
     private var saveJob: Job? = null
+    private var suggestJob: Job? = null
     private var dirty = false
 
     init {
@@ -192,12 +200,41 @@ class ComposeViewModel(
                     Field.BCC -> it.copy(bccInput = text)
                 }
             }
+            suggest(field, text.trim())
         }
     }
+
+    /** Looks up what was typed after a short pause; only the latest is answered. */
+    private fun suggest(field: Field, typed: String) {
+        if (typed.isEmpty()) return stopSuggesting(field)
+        suggestJob?.cancel()
+        // Those of another field must not be chosen for this one.
+        _state.update { if (it.suggestions?.field == field) it else it.copy(suggestions = null) }
+        suggestJob = viewModelScope.launch {
+            delay(SUGGEST_DELAY_MS)
+            val found = repository.suggest(typed)
+            _state.update { state ->
+                val draft = state.draft ?: return@update state
+                val added = (draft.to + draft.cc + draft.bcc).map { it.lowercase() }.toSet()
+                val people = found.filter { it.email.lowercase() !in added && Validation.isEmail(it.email) }.take(MAX_SUGGESTIONS)
+                state.copy(suggestions = Suggestions(field, typed, people))
+            }
+        }
+    }
+
+    /** The field was emptied, left or filled. */
+    fun stopSuggesting(field: Field) {
+        suggestJob?.cancel()
+        _state.update { if (it.suggestions?.field == field) it.copy(suggestions = null) else it }
+    }
+
+    /** A suggestion was tapped: it takes the place of what was typed. */
+    fun choose(field: Field, person: Address) = commit(field, person.email)
 
     fun commit(field: Field, text: String) {
         val address = text.trim()
         if (!Validation.isEmail(address)) return
+        stopSuggesting(field)
         update {
             when (field) {
                 Field.TO -> it.copy(to = (it.to + address).distinct(), toInput = "")

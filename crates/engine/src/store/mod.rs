@@ -8,6 +8,9 @@ mod bench;
 mod drafts;
 mod messages;
 mod ops;
+mod people;
+#[cfg(test)]
+mod people_tests;
 
 pub(crate) use accounts::{FolderInfo, FolderState, role_code};
 pub(crate) use drafts::{Outgoing, QueuedDraft};
@@ -49,7 +52,8 @@ pub(crate) fn random_hex() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE accounts(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,7 +133,9 @@ CREATE TABLE drafts(
   state INTEGER NOT NULL DEFAULT 0, token INTEGER NOT NULL DEFAULT 0,
   send_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
   error TEXT, raw TEXT, message_id TEXT NOT NULL DEFAULT '', updated INTEGER NOT NULL);
-"#];
+"#,
+    people::SCHEMA,
+];
 
 pub(crate) struct Store {
     writer: Mutex<Connection>,

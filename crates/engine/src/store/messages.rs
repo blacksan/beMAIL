@@ -2,8 +2,8 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params, params_from_iter};
 
-use super::Store;
 use super::accounts::{find_role, role_code};
+use super::{Store, people};
 use crate::api::{
     Address, Attachment, AttachmentId, Counts, Error, FolderId, FolderRole, Message, MessageId,
     MessageRow, Query, Result, Scope,
@@ -192,6 +192,21 @@ pub(crate) fn insert(tx: &Transaction<'_>, m: &NewMessage) -> Result<MessageId> 
             .execute(params![id, place.account, reference])?;
     }
     assign_thread(tx, id, place.account, p, date)?;
+    people::record(
+        tx,
+        &people::Mail {
+            message: id,
+            account: place.account,
+            folder: place.folder,
+            date,
+            gone: place.gone,
+            from: &p.from,
+            to: &p.to,
+            cc: &p.cc,
+            bcc: &p.bcc,
+            reply_to: &p.reply_to,
+        },
+    )?;
     match &m.raw {
         Some(raw) => set_body(tx, id, p, raw)?,
         None => search_text(tx, id, p)?,

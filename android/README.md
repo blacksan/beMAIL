@@ -5,8 +5,9 @@ with an app password. Browser sign-in (Gmail, Outlook) is not built; the screens
 
 ## What works
 
-- Accounts: add (settings looked up from the address's domain, Gmail preset), edit, remove; POP3 options
+- Accounts, first under More: add (settings looked up from the address's domain, Gmail preset), edit, remove; POP3 options
 - Inbox across accounts, chips per account, folders, starred, search, conversations, lists of any size
+- To, Cc and Bcc suggest people from your own mail as you type; the address book is not read
 - Read, star, unread, archive, move, spam, delete, with undo; delete for good from the trash
 - Writing: new, reply, reply all, forward, attachments, formatting, drafts, send with undo, outbox; a message that may
   or may not have left is marked and never sent again without asking
@@ -63,4 +64,4 @@ Make a keystore once, and keep it and its password safe (updates must be signed 
 - `app`: activity, navigation (Navigation 3), wiring, background work, notifications
 - `core/model`, `core/data` (repository interfaces), `core/testing` (sample mail for tests), `core/engine` (the Rust engine),
   `core/datastore`, `core/designsystem`, `core/ui`
-- `feature/inbox`, `message`, `compose`, `accounts`, `settings`, `transfer` (the QR code)
+- `feature/inbox`, `message`, `compose`, `calendar` (not built yet), `accounts`, `settings`, `transfer` (the QR code)

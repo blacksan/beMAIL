@@ -62,11 +62,12 @@ import com.bemail.core.model.MailboxQuery
 import com.bemail.core.model.TransferCode
 import com.bemail.feature.accounts.AccountForm
 import com.bemail.feature.accounts.AccountFormViewModel
-import com.bemail.feature.accounts.AccountsScreen
+import com.bemail.feature.accounts.AccountsSection
 import com.bemail.feature.accounts.AccountsViewModel
 import com.bemail.feature.accounts.AddAccountScreen
 import com.bemail.feature.accounts.AddProviderScreen
 import com.bemail.feature.accounts.SignInScreen
+import com.bemail.feature.calendar.CalendarScreen
 import com.bemail.feature.compose.ComposeArgs
 import com.bemail.feature.compose.ComposeScreen
 import com.bemail.feature.compose.ComposeViewModel
@@ -91,13 +92,13 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-private val tabKeys: List<NavKey> = listOf(InboxKey, StarredKey, FoldersKey, AccountsKey, MoreKey)
+private val tabKeys: List<NavKey> = listOf(InboxKey, StarredKey, FoldersKey, CalendarKey, MoreKey)
 
 private val tabItems = listOf(
     NavItem("Inbox", BeIcons.Inbox),
     NavItem("Starred", BeIcons.Star),
     NavItem("Folders", BeIcons.Folder),
-    NavItem("Accounts", BeIcons.Accounts),
+    NavItem("Calendar", BeIcons.Calendar),
     NavItem("More", BeIcons.More),
 )
 
@@ -289,20 +290,8 @@ private fun Pages(
                                     onUndoSend = { push(ComposeKey(ComposeMode.NEW, draftId = it)) },
                                 )
                             }
-                            entry<AccountsKey> {
-                                withBar(3) {
-                                    AccountsScreen(
-                                        viewModel = viewModel(key = "accounts") {
-                                            AccountsViewModel(env.mail, env.clock, env.accounts)
-                                        },
-                                        onCheckMail = {
-                                            env.scope.launch { env.messenger.show(env.mail.refresh() ?: "Mail checked") }
-                                        },
-                                        onOpenAccount = { push(AddAccountKey(it.kind, accountId = it.id)) },
-                                        onAddAccount = { push(AddProviderKey) },
-                                        onShare = { push(ShareKey) },
-                                    )
-                                }
+                            entry<CalendarKey> {
+                                withBar(3) { CalendarScreen() }
                             }
                             entry<AddProviderKey> {
                                 AddProviderScreen(::back, { push(SignInKey(it)) }, { push(AddAccountKey(it)) }, { push(ScanKey) })
@@ -335,6 +324,19 @@ private fun Pages(
                                         onNotifications = onNotificationSettings,
                                         updateStatus = updateStatus(update),
                                         onUpdate = env.updates::advance,
+                                        accounts = {
+                                            AccountsSection(
+                                                viewModel = viewModel(key = "accounts") {
+                                                    AccountsViewModel(env.mail, env.clock, env.accounts)
+                                                },
+                                                onCheckMail = {
+                                                    env.scope.launch { env.messenger.show(env.mail.refresh() ?: "Mail checked") }
+                                                },
+                                                onOpenAccount = { push(AddAccountKey(it.kind, accountId = it.id)) },
+                                                onAddAccount = { push(AddProviderKey) },
+                                                onShare = { push(ShareKey) },
+                                            )
+                                        },
                                     )
                                 }
                             }
