@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Permissions: the network (INTERNET, ACCESS_NETWORK_STATE) for mail, notifications for new mail, and
-  the camera, asked for only to scan another device's code. WorkManager adds
+  the camera, asked for only to scan another device's code, and installing packages, for beMAIL's own updates. WorkManager adds
   WAKE_LOCK and RECEIVE_BOOT_COMPLETED so that the background check runs on time and after a restart. Its foreground
   service permission is removed: beMAIL has no foreground service.
 -->
@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
 
     <!-- Nothing but scanning needs a camera. -->
@@ -55,6 +57,13 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".update.InstallResult" android:exported="false" />
+        <receiver android:name=".update.Updated" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Lends one attachment at a time to the app that opens it. -->
         <provider

@@ -21,6 +21,8 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.navigation3.runtime.NavKey
+import com.bemail.app.update.UpdateState
+import com.bemail.app.update.Updates
 import com.bemail.core.data.AccountManager
 import com.bemail.core.data.AttachmentStaging
 import com.bemail.core.data.MailRepository
@@ -51,6 +53,7 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -69,6 +72,8 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val updates = FakeUpdates()
 
     private fun env(mail: (MailRepository) -> MailRepository = { it }): AppEnv {
         // A Monday evening, which gives the times and weekdays of the design.
@@ -92,6 +97,7 @@ class ScreenTest {
             mail(SampleMailRepository(clock, scope, drafts)), drafts, InMemorySettingsRepository(), clock, Messenger(), scope, NoFiles, NoAccounts,
             attachments = null,
             renderer = { html, _ -> RenderedMail(html, false) },
+            updates = updates,
         )
     }
 
@@ -275,6 +281,20 @@ class ScreenTest {
     }
 
     @Test
+    fun anUpdateIsOfferedAboveTheMail() {
+        updates.state.value = UpdateState.Ready("9.9.9")
+        show(InboxKey)
+        compose.onNodeWithText("beMAIL 9.9.9 is ready").assertIsDisplayed()
+        picture("update_dark")
+        compose.onNodeWithText("beMAIL 9.9.9 is ready").performClick()
+        assertEquals(1, updates.advanced)
+        // One that downloads by itself is not mentioned.
+        updates.state.value = UpdateState.Downloading("9.9.9", 40, asked = false)
+        compose.waitForIdle()
+        compose.onNodeWithText("Downloading beMAIL 9.9.9").assertDoesNotExist()
+    }
+
+    @Test
     fun privacy() {
         show(InboxKey, MoreKey, PrivacyKey, dark = false)
         picture("privacy_light")
@@ -318,6 +338,14 @@ class ScreenTest {
         show(InboxKey)
         compose.onNodeWithText("Budget review moved to Thursday").performClick()
         picture("inbox_tablet")
+    }
+}
+
+private class FakeUpdates : Updates {
+    override val state = MutableStateFlow<UpdateState>(UpdateState.None())
+    var advanced = 0
+    override fun advance() {
+        advanced++
     }
 }
 

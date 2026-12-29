@@ -53,6 +53,10 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
         viewModelScope.launch { repository.setWallpaperColors(on) }
     }
 
+    fun setAutoUpdate(on: Boolean) {
+        viewModelScope.launch { repository.setAutoUpdate(on) }
+    }
+
     fun setCheckMinutes(minutes: Int) {
         viewModelScope.launch { repository.setCheckMinutes(minutes) }
     }
@@ -68,6 +72,9 @@ fun MoreScreen(
     onPrivacy: () -> Unit,
     onLicences: () -> Unit,
     onNotifications: () -> Unit,
+    /** What there is to say about a newer version. */
+    updateStatus: String,
+    onUpdate: () -> Unit,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -96,19 +103,7 @@ fun MoreScreen(
                     }
                     if (supportsDynamicTheming()) {
                         RowDivider()
-                        Row(
-                            Modifier
-                                .toggleable(value = settings.wallpaperColors, role = Role.Switch, onValueChange = viewModel::setWallpaperColors)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Wallpaper colours", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-                                Text("Off keeps the beMAIL colours", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                            }
-                            Switch(checked = settings.wallpaperColors, onCheckedChange = null)
-                        }
+                        SwitchRow("Wallpaper colours", "Off keeps the beMAIL colours", settings.wallpaperColors, viewModel::setWallpaperColors)
                     }
                 }
             }
@@ -135,6 +130,24 @@ fun MoreScreen(
                         subtitle = "One category for each account",
                         onClick = onNotifications,
                         leading = { TintedIcon(BeIcons.Inbox, scheme.primary) },
+                    )
+                }
+            }
+            item(key = "updates") {
+                SectionLabel("Updates")
+                AppCard(Modifier.padding(horizontal = 16.dp)) {
+                    SwitchRow(
+                        "Update automatically",
+                        "Asks GitHub for a new version when you open beMAIL, and downloads it on Wi-Fi",
+                        settings.autoUpdate,
+                        viewModel::setAutoUpdate,
+                    )
+                    RowDivider()
+                    CardRow(
+                        title = "Check for updates",
+                        subtitle = updateStatus,
+                        onClick = onUpdate,
+                        leading = { TintedIcon(BeIcons.Downloads, scheme.primary) },
                     )
                 }
             }
@@ -166,6 +179,22 @@ fun MoreScreen(
     }
 }
 
+@Composable
+private fun SwitchRow(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.toggleable(value = on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        Switch(checked = on, onCheckedChange = null)
+    }
+}
+
 private fun android.content.Context.asset(path: String): String =
     assets.open(path).bufferedReader().use { it.readText() }
 
@@ -176,6 +205,10 @@ private val PRIVACY = listOf(
     "No tracking" to
         "No analytics, no advertising and no crash reporting. Pictures from the internet in a message are only loaded " +
         "if you ask, because loading them tells the sender you opened it.",
+    "Updates" to
+        "When you open beMAIL it asks GitHub, where beMAIL is published, whether there is a newer version, at most once an " +
+        "hour. GitHub sees your internet address, as any website does, and nothing about you or your mail. You can turn " +
+        "this off under More.",
     "What is stored" to
         "Mail, attachments and drafts are kept in the app’s private storage, which other apps cannot read. They are not " +
         "encrypted by beMAIL itself; your phone’s storage encryption protects them when it is locked after a restart. " +

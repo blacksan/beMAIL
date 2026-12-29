@@ -6,6 +6,7 @@ import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.bemail.app.update.UpdateState
 import com.bemail.core.engine.ffi.MailEvent
 import com.bemail.core.model.MailFailure
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -74,6 +75,12 @@ class BeMailApplication : Application() {
 
     private fun foreground(on: Boolean) {
         container.foreground = on
+        if (on) {
+            Work.cancelUpdate(this)
+            container.updater.opened()
+        } else if (container.updater.state.value is UpdateState.Ready) {
+            Work.update(this)
+        }
         withEngine {
             container.engine.call {
                 setWatching(on)

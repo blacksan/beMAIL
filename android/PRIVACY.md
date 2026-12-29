@@ -4,6 +4,11 @@
 connection. There is no beMAIL server. When you add an account, beMAIL may ask your address's own domain for its
 server settings (autoconfig); no third party is asked.
 
+**Updates.** When you open beMAIL it asks GitHub, where it is published, whether there is a newer version, at most once
+an hour, and downloads it on Wi-Fi. GitHub sees your internet address and the name beMAIL, nothing about you or your
+mail. The download is checked against the published SHA-256 fingerprint, and Android only accepts it if it is signed
+with the same key. Turn it off under More, "Update automatically".
+
 **Whom it trusts.** Certificates are checked against the phone's own list of authorities, including any that you or
 your employer installed in the phone's settings.
 
@@ -25,5 +30,6 @@ the phone and is not saved or sent.
 **Removing it.** Removing an account deletes its password and mail from the phone; uninstalling deletes everything.
 Neither changes the mail on your server.
 
-**Permissions.** Network access for mail; the camera (asked, and optional) only to scan another device's code; notifications (asked, and optional) for new mail; keep-awake and
+**Permissions.** Network access for mail; the camera (asked, and optional) only to scan another device's code; installing
+packages (asked, and optional) only for beMAIL's own updates; notifications (asked, and optional) for new mail; keep-awake and
 start-after-restart, which Android's job scheduler needs to run the background check.

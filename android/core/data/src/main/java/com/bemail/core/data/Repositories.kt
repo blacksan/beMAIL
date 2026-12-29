@@ -116,6 +116,7 @@ interface SettingsRepository {
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setWallpaperColors(enabled: Boolean)
     suspend fun setCheckMinutes(minutes: Int)
+    suspend fun setAutoUpdate(enabled: Boolean)
 }
 
 /** Files to be attached, copied into the app's own storage so they are still there when the message leaves. */

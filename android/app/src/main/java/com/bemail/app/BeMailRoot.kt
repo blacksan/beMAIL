@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
@@ -45,6 +46,8 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
+import com.bemail.app.update.UpdateCard
+import com.bemail.app.update.updateStatus
 import com.bemail.core.designsystem.component.EmptyState
 import com.bemail.core.designsystem.component.FloatingNavBar
 import com.bemail.core.designsystem.component.FloatingNavBarSpace
@@ -142,6 +145,7 @@ private fun Pages(
     onImporting: (String?) -> Unit,
 ) {
     val backStack = rememberNavBackStack(*initial.toTypedArray())
+    val update by env.updates.state.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     /** The tab the bar's selection moves from. */
     var previousTab by rememberSaveable { mutableIntStateOf(tabOf(initial)) }
@@ -241,6 +245,7 @@ private fun Pages(
                                             onCompose = { push(ComposeKey(ComposeMode.NEW)) },
                                             selectedId = selected,
                                             onEditAccount = { push(AddAccountKey(AccountKind.IMAP, accountId = it)) },
+                                            banner = { UpdateCard(update, env.updates::advance) },
                                         )
                                     }
                                 }
@@ -332,6 +337,8 @@ private fun Pages(
                                         onPrivacy = { push(PrivacyKey) },
                                         onLicences = { push(LicencesKey) },
                                         onNotifications = onNotificationSettings,
+                                        updateStatus = updateStatus(update),
+                                        onUpdate = env.updates::advance,
                                     )
                                 }
                             }

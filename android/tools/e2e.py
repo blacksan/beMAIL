@@ -474,6 +474,30 @@ def another_device(servers):
     expect("Dave hello e2e", seconds=90)
 
 
+def update():
+    step("the app finds, checks and installs its own update")
+    server = servers_module.update_server(certs, pathlib.Path(apk).with_name("app-e2e-next.apk"))
+    # What the user allows on the system's page the first time.
+    shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")
+    shell(f"am start -W -n {APP}/.MainActivity")
+    tab("Inbox")
+    shell(f"am broadcast -n {APP}/.UpdateFrom --es base https://{HOST}:{servers_module.UPDATES}")
+    found = expect("beMAIL 99.0.0 is", seconds=60)
+    if not find("is ready"):
+        # The emulator's network counts as one that costs money.
+        tap_node(found[0])
+        expect("is ready", seconds=90)
+    shot("update_ready")
+    tap("is ready", pause=1)
+    until("the new version was not installed", lambda: "versionName=99.0.0" in shell(f"dumpsys package {APP}"), seconds=90)
+    until("nothing said so", lambda: "beMAIL was updated" in shell("dumpsys notification --noredact"), seconds=60)
+    shell(f"am start -W -n {APP}/.MainActivity")
+    expect("All inboxes")
+    expect("Dave hello e2e")
+    shot("updated")
+    server.shutdown()
+
+
 def secrets_must_not_show():
     step("search the log and the app's files for the passwords")
     needles = []
@@ -508,6 +532,7 @@ def main():
             run(servers)
             motion(servers)
             another_device(servers)
+            update()
             secrets_must_not_show()
             crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
             assert f"Process: {APP}" not in crash, "the app crashed"

@@ -24,4 +24,5 @@ class InMemorySettingsRepository(initial: Settings = Settings()) : SettingsRepos
     override suspend fun setThemeMode(mode: ThemeMode) = state.update { it.copy(themeMode = mode) }
     override suspend fun setWallpaperColors(enabled: Boolean) = state.update { it.copy(wallpaperColors = enabled) }
     override suspend fun setCheckMinutes(minutes: Int) = state.update { it.copy(checkMinutes = minutes) }
+    override suspend fun setAutoUpdate(enabled: Boolean) = state.update { it.copy(autoUpdate = enabled) }
 }

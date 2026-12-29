@@ -8,6 +8,7 @@ import com.bemail.core.data.SettingsRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.feature.message.AttachmentHandler
 import com.bemail.feature.message.HtmlRenderer
+import com.bemail.app.update.Updates
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 
@@ -23,4 +24,5 @@ class AppEnv(
     val accounts: AccountManager,
     val attachments: AttachmentHandler?,
     val renderer: HtmlRenderer?,
+    val updates: Updates,
 )
