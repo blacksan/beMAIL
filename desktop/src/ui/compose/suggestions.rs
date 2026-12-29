@@ -36,9 +36,10 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// Where the text of a field starts within its row.
-const INDENT: f32 = 72.;
+pub(super) const INDENT: f32 = 72.;
 const WIDTH: f32 = 440.;
-const ROW: f32 = 52.;
+pub(super) const ROW: f32 = 52.;
+const PADDING: f32 = 6.;
 /// Kept free around the list.
 const MARGIN: f32 = 12.;
 
@@ -240,7 +241,6 @@ impl Compose {
             let on = current == Some(ix);
             div()
                 .id(("suggestion", ix))
-                .debug_selector(move || format!("suggestion-{ix}"))
                 .role(Role::ListBoxOption)
                 .aria_label(crate::mail::display(person))
                 .aria_selected(on)
@@ -298,7 +298,7 @@ impl Compose {
             .max_h(room.max(px(2. * ROW)))
             .overflow_y_scroll()
             .track_scroll(&self.offered_scroll)
-            .p(px(6.))
+            .p(px(PADDING))
             .flex()
             .flex_col()
             .rounded(px(20.))

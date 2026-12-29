@@ -46,6 +46,13 @@ impl Mail {
         cx.notify();
     }
 
+    /// Whether the mail server is asked for recipients.
+    pub fn toggle_directory(&mut self, cx: &mut Context<Self>) {
+        self.settings.search_directory = !self.settings.search_directory;
+        self.save_settings(cx);
+        cx.notify();
+    }
+
     pub(super) fn settings_screen(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let s = self.settings.clone();
@@ -122,12 +129,7 @@ impl Mail {
                         "Suggest from the directory",
                         s.search_directory,
                     )
-                    .debug_selector(|| "search-directory".into())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings.search_directory = !this.settings.search_directory;
-                        this.save_settings(cx);
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_directory(cx))),
                 ),
             )
             .child(rule(&t))

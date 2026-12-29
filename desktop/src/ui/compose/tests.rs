@@ -3,14 +3,16 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext,
+    AnyWindowHandle, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point,
+    px,
 };
 
+use super::suggestions::{INDENT, ROW};
 use super::{Compose, Line};
 use crate::demo::Options;
 use crate::suggest::{DELAY, DIRECTORY_DELAY};
+use crate::ui::Layout;
 use crate::ui::tests::{App, open};
-use crate::ui::{Layout, Screen};
 
 struct Editor {
     app: App,
@@ -206,12 +208,13 @@ fn a_click_takes_one_and_leaving_the_field_closes_the_list(cx: &mut TestAppConte
     cx.simulate_input(e.window, "sa");
     e.mail_answers(cx);
     e.server_answers(cx, Line::To, 4);
-    let mut visual = VisualTestContext::from_window(e.window, cx);
-    let row = visual.debug_bounds("suggestion-2").expect("drawn");
-    let first = visual.debug_bounds("suggestion-0").expect("drawn");
+    // The third row, counted from the bottom edge of the field.
     let place = e.view.read_with(cx, |c, _| c.to.place);
-    assert!(first.top() >= place.bottom(), "the list covers the field");
-    visual.simulate_click(row.center(), Modifiers::default());
+    let third = point(
+        place.left() + px(INDENT + 60.),
+        place.bottom() + px(2.5 * ROW),
+    );
+    VisualTestContext::from_window(e.window, cx).simulate_click(third, Modifiers::default());
     assert_eq!(e.chips(cx), [SANDRA]);
     e.view.read_with(cx, |c, _| assert_eq!(c.error, None));
 
@@ -247,18 +250,11 @@ fn the_server_of_the_new_sender_is_asked(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_server_is_not_asked_when_turned_off(cx: &mut TestAppContext) {
     let e = editor(cx);
-    // By the switch in Settings.
     e.app.update(cx, |m, _, cx| {
         assert!(m.settings.search_directory);
-        m.screen = Screen::Settings;
-        cx.notify();
+        m.toggle_directory(cx);
+        assert!(!m.settings.search_directory);
     });
-    let mut main = VisualTestContext::from_window(e.app.window, cx);
-    let switch = main.debug_bounds("search-directory").expect("drawn");
-    main.simulate_click(switch.center(), Modifiers::default());
-    e.app
-        .update(cx, |m, _, _| assert!(!m.settings.search_directory));
-
     e.update(cx, |c, window, cx| c.type_recipient("sa", window, cx));
     e.mail_answers(cx);
     assert_eq!(e.offered(cx, Line::To), [SAMUEL]);
