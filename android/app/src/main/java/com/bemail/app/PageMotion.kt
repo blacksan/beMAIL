@@ -3,9 +3,9 @@ package com.bemail.app
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,7 +60,7 @@ private fun uncover(easing: Easing) = ContentTransform(
 /** Tabs are side by side, not on top of each other: the new one fades in over the old, which stays until it is covered. */
 private fun switchTab() = ContentTransform(
     targetContentEnter = fadeIn(tween(TAB_FADE_MS)),
-    initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
+    initialContentExit = fadeOut(snap(delayMillis = TAB_FADE_MS)),
     targetContentZIndex = 1f,
     sizeTransform = null,
 )
