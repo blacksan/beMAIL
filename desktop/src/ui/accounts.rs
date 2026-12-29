@@ -20,6 +20,7 @@ pub enum AccountsEvent {
     /// Something was saved.
     Changed,
     AskRemove(AccountId, String),
+    SetUpPhone,
 }
 
 pub enum Mode {
@@ -540,6 +541,16 @@ impl Accounts {
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.show_choices(window, cx)),
                             ),
+                    )
+                    .child(
+                        pill(
+                            &t,
+                            "set-up-phone",
+                            "Set up a phone",
+                            Some("qr"),
+                            Kind::Tonal,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(AccountsEvent::SetUpPhone))),
                     ),
             )
     }

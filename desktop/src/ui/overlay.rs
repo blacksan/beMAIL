@@ -61,6 +61,7 @@ pub enum Overlay {
         action_label: SharedString,
         action: Option<Confirmed>,
     },
+    Phone(Box<super::phone::Phone>),
 }
 
 pub enum Undo {
@@ -459,6 +460,7 @@ impl Mail {
         }
         match &self.overlay {
             None => {}
+            Some(Overlay::Phone(phone)) => layers.push(self.phone_layer(phone, window, cx)),
             Some(Overlay::Menu {
                 at,
                 items,

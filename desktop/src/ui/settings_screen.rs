@@ -154,6 +154,24 @@ impl Mail {
                             cx.listener(|this, _, window, cx| this.show_accounts(window, cx)),
                         ),
                     ),
+            )
+            .child(rule(&t))
+            .child(
+                self.setting(
+                    "qr",
+                    "Set up a phone",
+                    "A code for beMAIL on Android, without passwords",
+                )
+                .child(
+                    pill(
+                        &t,
+                        "settings-phone",
+                        "Show code",
+                        None,
+                        super::widgets::Kind::Tonal,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.set_up_phone(window, cx))),
+                ),
             );
 
         let shortcuts = card(&t)

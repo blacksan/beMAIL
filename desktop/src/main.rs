@@ -17,6 +17,7 @@ mod service;
 mod settings;
 mod smoke;
 mod theme;
+mod transfer;
 mod ui;
 mod webview;
 
@@ -48,7 +49,7 @@ const FONT_FILES: [&[u8]; 6] = [
 
 const USAGE: &str = "usage: bemail [mailto:address] [--demo] [--demo-empty] [--demo-offline] \
 [--demo-bulk N] [--layout mac|windows|linux] [--theme light|dark] [--data-dir DIR] \
-[--search TEXT] [--smoke OUT.json]";
+[--search TEXT] [--phone] [--smoke OUT.json]";
 
 #[derive(Default)]
 struct Args {
@@ -60,6 +61,7 @@ struct Args {
     smoke: Option<PathBuf>,
     mailto: Option<String>,
     search: Option<String>,
+    phone: bool,
 }
 
 fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args> {
@@ -106,6 +108,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args
             Some("--search") => {
                 parsed.search = Some(value("--search")?.to_string_lossy().into_owned());
             }
+            Some("--phone") => parsed.phone = true,
             Some("--smoke") => parsed.smoke = Some(value("--smoke")?.into()),
             Some(url) if url.to_ascii_lowercase().starts_with("mailto:") => {
                 parsed.mailto = Some(url.to_string());
@@ -274,7 +277,7 @@ impl Render for NoEngine {
                         open_main_window(config, cx, move |new, mail, cx| {
                             // The new window first, so closing this one does not end the app.
                             old.update(cx, |_, window, _| window.remove_window()).ok();
-                            start(new, mail, None, cx);
+                            start(new, mail, None, false, cx);
                         });
                     },
                 )),
@@ -325,7 +328,13 @@ fn open_no_engine_window(reason: String, demo: Config, cx: &mut App) {
 }
 
 /// What happens once the main window is up.
-fn start(window: AnyWindowHandle, mail: Entity<Mail>, mailto: Option<String>, cx: &mut App) {
+fn start(
+    window: AnyWindowHandle,
+    mail: Entity<Mail>,
+    mailto: Option<String>,
+    phone: bool,
+    cx: &mut App,
+) {
     cx.activate(true);
     if let Some(url) = mailto {
         mail.update(cx, |mail, cx| mail.compose_mailto(&url, cx));
@@ -336,7 +345,12 @@ fn start(window: AnyWindowHandle, mail: Entity<Mail>, mailto: Option<String>, cx
             .await;
         window
             .update(cx, |_, window, cx| {
-                mail.update(cx, |mail, cx| mail.warm_webview(window, cx));
+                mail.update(cx, |mail, cx| {
+                    mail.warm_webview(window, cx);
+                    if phone {
+                        mail.set_up_phone(window, cx);
+                    }
+                });
             })
             .ok();
         // Links handed over by the system while running.
@@ -432,6 +446,7 @@ fn main() -> Result<()> {
         search: args.search,
     };
     let mailto = args.mailto;
+    let phone = args.phone;
 
     let (urls, opened_urls) = async_channel::unbounded();
     let application = display.application.with_assets(icons::Assets);
@@ -477,7 +492,7 @@ fn main() -> Result<()> {
                     cx.activate(true);
                     smoke::run(smoke, xwayland, window, mail, cx);
                 }
-                None => start(window, mail, mailto, cx),
+                None => start(window, mail, mailto, phone, cx),
             }),
         }
     });

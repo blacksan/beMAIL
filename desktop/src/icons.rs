@@ -43,6 +43,7 @@ assets!(
     "downloads",
     "history",
     "about",
+    "qr",
     "line-search",
     "line-filter",
     "win-min",
