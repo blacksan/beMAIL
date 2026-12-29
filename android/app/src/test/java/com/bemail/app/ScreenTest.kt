@@ -234,6 +234,28 @@ class ScreenTest {
         picture("calendar_dark")
     }
 
+    /** Between tabs one bar stays in place; to other pages each tab has its own. There must be one to press at every step. */
+    @Test
+    fun oneBarBetweenTabsAndPages() {
+        show(InboxKey)
+        fun tab(name: String) {
+            compose.onNodeWithContentDescription(name).performClick()
+            compose.waitForIdle()
+        }
+        tab("Starred")
+        tab("Calendar")
+        compose.onNodeWithText("No calendar yet").assertIsDisplayed()
+        tab("Inbox")
+        compose.onNodeWithText("All inboxes").assertIsDisplayed()
+        compose.onNodeWithText("Budget review moved to Thursday").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Calendar").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        tab("Calendar")
+        compose.onNodeWithText("No calendar yet").assertIsDisplayed()
+    }
+
     /** Someone to suggest: the sample mail has nobody whose address begins like these. */
     private fun withBrians() = env { sample ->
         val people = listOf(
