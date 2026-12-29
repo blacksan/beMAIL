@@ -13,7 +13,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -36,7 +35,7 @@ class CalendarTest {
     @Test
     fun weekdaysAreNumberedFromMonday() {
         val repeat = Repeat(RepeatKind.WEEKLY, weekdays = setOf(DayOfWeek.SUNDAY, DayOfWeek.MONDAY)).toFfi()
-        assertArrayEquals(byteArrayOf(1, 7), repeat.weekdays)
+        assertEquals(listOf(1u, 7u), repeat.weekdays)
     }
 
     @Test

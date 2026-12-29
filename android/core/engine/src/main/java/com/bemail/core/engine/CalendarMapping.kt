@@ -35,7 +35,7 @@ import java.time.LocalDate
 
 internal fun CalendarDate.toModel(): LocalDate = LocalDate.of(year, month.toInt(), day.toInt())
 
-internal fun LocalDate.toFfi() = CalendarDate(year, monthValue.toUByte(), dayOfMonth.toUByte())
+internal fun LocalDate.toFfi() = CalendarDate(year, monthValue.toUInt(), dayOfMonth.toUInt())
 
 private fun instant(seconds: Long): Instant = Instant.ofEpochSecond(seconds)
 
@@ -106,7 +106,7 @@ internal fun Repeat.toFfi() = FfiRepeat(
     kind = kind.toFfi(),
     // The engine compares with what it gave: an event that does not repeat has none.
     interval = if (kind == RepeatKind.NEVER) 0u else interval.coerceAtLeast(1).toUInt(),
-    weekdays = weekdays.sorted().map { it.value.toByte() }.toByteArray(),
+    weekdays = weekdays.sorted().map { it.value.toUInt() },
     until = until?.toFfi(),
 )
 

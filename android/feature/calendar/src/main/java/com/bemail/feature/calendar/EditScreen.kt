@@ -1,5 +1,6 @@
 package com.bemail.feature.calendar
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,7 +67,6 @@ import com.bemail.core.model.RepeatKind
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
-import java.util.Locale
 
 private enum class Picking { START_DAY, START_TIME, END_DAY, END_TIME, UNTIL }
 
@@ -334,6 +334,7 @@ private fun every(kind: RepeatKind, interval: Int): String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RepeatChoice(form: EditForm, state: EditUiState, edit: ((EditForm) -> EditForm) -> Unit, onUntil: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("Repeat", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
@@ -356,11 +357,11 @@ private fun RepeatChoice(form: EditForm, state: EditUiState, edit: ((EditForm) -
             Text(every(form.kind, form.interval), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         if (form.kind == RepeatKind.WEEKLY) {
-            val first = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+            val first = WeekFields.of(locale).firstDayOfWeek
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(7) { i ->
                     val day: DayOfWeek = first.plus(i.toLong())
-                    PillChip(day.getDisplayName(TextStyle.SHORT, Locale.getDefault()), day in form.repeatDays, { edit { it.toggleWeekday(day) } })
+                    PillChip(day.getDisplayName(TextStyle.SHORT, locale), day in form.repeatDays, { edit { it.toggleWeekday(day) } })
                 }
             }
         }

@@ -237,6 +237,28 @@ class ScreenTest {
         compose.onNodeWithText("March 2026").assertIsDisplayed()
     }
 
+    /** Someone to suggest: the sample mail has nobody whose address begins like these. */
+    private fun withBrians() = env { sample ->
+        val people = listOf(
+            Address("Brian Kariuki", "briankariu@gmail.com"),
+            Address("Brian Kariuki", "brian.kariuki@icta.go.ke"),
+            Address("Brenda Njeri", "brenda@example.org"),
+        )
+        object : MailRepository by sample {
+            override suspend fun suggest(prefix: String) = people.filter { it.email.startsWith(prefix) }
+            override fun contact(email: String) = people.firstOrNull { it.email == email } ?: sample.contact(email)
+        }
+    }
+
+    private fun typeRecipient(text: String) {
+        compose.onNodeWithContentDescription("To recipients").performTextInput(text)
+        compose.waitUntil(5_000) {
+            // The pause before looking up is counted on the main looper.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            compose.onAllNodesWithTag("suggestions").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun recipientsAreSuggested() {
         show(InboxKey, ComposeKey(ComposeMode.NEW), env = withBrians())

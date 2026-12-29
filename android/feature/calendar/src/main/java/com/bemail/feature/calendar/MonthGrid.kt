@@ -1,5 +1,6 @@
 package com.bemail.feature.calendar
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -60,7 +61,6 @@ import com.bemail.core.designsystem.theme.AppTheme
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
@@ -84,6 +84,7 @@ internal fun MonthCard(
     onShowWeek: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = LocalConfiguration.current.locales[0]
     val density = LocalDensity.current
     // Taller with large text, so that the number and its dots still fit.
     val rowHeight = 46.dp + 24.dp * (density.fontScale - 1f).coerceIn(0f, 1f)
@@ -98,7 +99,7 @@ internal fun MonthCard(
             Row(Modifier.fillMaxWidth().padding(bottom = 2.dp).clearAndSetSemantics {}) {
                 repeat(7) {
                     Text(
-                        first.plus(it.toLong()).getDisplayName(TextStyle.NARROW_STANDALONE, Locale.getDefault()),
+                        first.plus(it.toLong()).getDisplayName(TextStyle.NARROW_STANDALONE, locale),
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
