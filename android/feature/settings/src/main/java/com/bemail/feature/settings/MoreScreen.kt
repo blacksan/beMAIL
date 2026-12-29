@@ -79,7 +79,7 @@ fun MoreScreen(
         topBar = {
             PillTopBar(
                 "More",
-                subtitle = "Settings and about",
+                subtitle = "Settings",
                 navigation = { TintedIcon(BeIcons.Mail, scheme.primary, size = 52.dp, iconSize = 28.dp) },
             )
         },
