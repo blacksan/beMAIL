@@ -18,8 +18,12 @@ transfers.
 **What leaves the app on your say-so.** An attachment you open is lent to the app you open it with; one you save goes
 where you put it. A link you tap opens in your browser.
 
+**Setting up another device.** The QR code beMAIL can show holds your addresses, names, mail server settings and
+beMAIL's theme and check times. It never holds a password. When you scan one, the camera picture is read in memory on
+the phone and is not saved or sent.
+
 **Removing it.** Removing an account deletes its password and mail from the phone; uninstalling deletes everything.
 Neither changes the mail on your server.
 
-**Permissions.** Network access for mail; notifications (asked, and optional) for new mail; keep-awake and
+**Permissions.** Network access for mail; the camera (asked, and optional) only to scan another device's code; notifications (asked, and optional) for new mail; keep-awake and
 start-after-restart, which Android's job scheduler needs to run the background check.

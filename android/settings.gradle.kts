@@ -21,5 +21,5 @@ rootProject.name = "beMAIL"
 include(
     ":app",
     ":core:designsystem", ":core:model", ":core:data", ":core:testing", ":core:datastore", ":core:engine", ":core:ui",
-    ":feature:inbox", ":feature:message", ":feature:compose", ":feature:accounts", ":feature:settings",
+    ":feature:inbox", ":feature:message", ":feature:compose", ":feature:accounts", ":feature:settings", ":feature:transfer",
 )

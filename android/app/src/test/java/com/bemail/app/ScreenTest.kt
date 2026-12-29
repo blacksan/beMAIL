@@ -33,6 +33,11 @@ import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.Draft
 import com.bemail.core.model.DraftAttachment
 import com.bemail.core.model.Quote
+import com.bemail.core.model.Security
+import com.bemail.core.model.ServerSetup
+import com.bemail.core.model.Settings
+import com.bemail.core.model.Transfer
+import com.bemail.core.model.TransferCode
 import com.bemail.feature.message.RenderedMail
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
@@ -214,6 +219,32 @@ class ScreenTest {
     }
 
     @Test
+    fun shareCode() {
+        show(InboxKey, AccountsKey, ShareKey)
+        compose.onNodeWithContentDescription("Code with your account settings").assertIsDisplayed()
+        picture("share_dark")
+    }
+
+    @Test
+    fun importedAccountsOpenAFilledInForm() {
+        val own = sample("1").copy(email = "hello@example.org")
+        val code = TransferCode.encode(Transfer(listOf(own, sample("2")), Settings()))
+        show(InboxKey, ImportKey(code), dark = false)
+        compose.onNodeWithText("1 to add").assertIsDisplayed()
+        picture("import_light")
+        compose.onNodeWithText("Account 2").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("mail2.example.org").assertIsDisplayed()
+        picture("import_form_light")
+    }
+
+    @Test
+    fun scanWithoutACamera() {
+        show(InboxKey, ScanKey)
+        compose.onNodeWithText("The camera cannot be used").assertIsDisplayed()
+    }
+
+    @Test
     fun privacy() {
         show(InboxKey, MoreKey, PrivacyKey, dark = false)
         picture("privacy_light")
@@ -266,10 +297,18 @@ private object NoFiles : AttachmentStaging {
     override suspend fun clean(keep: Set<String>) {}
 }
 
+private fun sample(id: String) = AccountSetup(
+    email = "person$id@example.org",
+    kind = AccountKind.IMAP,
+    incoming = ServerSetup("mail$id.example.org", 993, Security.TLS),
+    outgoing = ServerSetup("smtp$id.example.org", 587, Security.STARTTLS),
+    name = "Account $id",
+)
+
 private object NoAccounts : AccountManager {
     override suspend fun discover(email: String): AccountSetup? = null
     override suspend fun add(setup: AccountSetup, password: ByteArray, progress: (AddStage) -> Unit) = "1"
-    override suspend fun setup(id: String): AccountSetup? = null
+    override suspend fun setup(id: String): AccountSetup? = sample(id)
     override suspend fun update(id: String, setup: AccountSetup, password: ByteArray?) {}
     override suspend fun remove(id: String) {}
     override suspend fun storageBytes() = 0L

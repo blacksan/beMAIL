@@ -21,12 +21,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bemail.core.designsystem.R
+import com.bemail.core.designsystem.component.ButtonTone
 import com.bemail.core.designsystem.component.PillButton
 import com.bemail.core.designsystem.icon.BeIcons
 
 /** The first start, with no account yet. */
 @Composable
-fun WelcomeScreen(onAddAccount: () -> Unit) {
+fun WelcomeScreen(onAddAccount: () -> Unit, onScan: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
@@ -48,5 +49,6 @@ fun WelcomeScreen(onAddAccount: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         PillButton("Add account", onAddAccount, Modifier.fillMaxWidth(), icon = BeIcons.Add)
+        PillButton("Scan a code from another device", onScan, Modifier.fillMaxWidth(), icon = BeIcons.Qr, tone = ButtonTone.Tonal)
     }
 }

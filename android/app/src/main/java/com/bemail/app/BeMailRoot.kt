@@ -53,8 +53,10 @@ import com.bemail.core.designsystem.component.NavItem
 import com.bemail.core.designsystem.component.SideRail
 import com.bemail.core.designsystem.icon.BeIcons
 import com.bemail.core.model.AccountKind
+import com.bemail.core.model.AccountSetup
 import com.bemail.core.model.ComposeMode
 import com.bemail.core.model.MailboxQuery
+import com.bemail.core.model.TransferCode
 import com.bemail.feature.accounts.AccountForm
 import com.bemail.feature.accounts.AccountFormViewModel
 import com.bemail.feature.accounts.AccountsScreen
@@ -77,6 +79,11 @@ import com.bemail.feature.settings.LicencesScreen
 import com.bemail.feature.settings.MoreScreen
 import com.bemail.feature.settings.PrivacyScreen
 import com.bemail.feature.settings.SettingsViewModel
+import com.bemail.feature.transfer.ImportScreen
+import com.bemail.feature.transfer.ImportViewModel
+import com.bemail.feature.transfer.ScanScreen
+import com.bemail.feature.transfer.ShareScreen
+import com.bemail.feature.transfer.ShareViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
@@ -115,9 +122,12 @@ fun BeMailRoot(
     /** Off only for tests that take pictures of the account form. */
     secureForms: Boolean = true,
 ) {
+    /** The scanned code being worked through: it may hold more accounts than the first. */
+    var importing by rememberSaveable { mutableStateOf<String?>(null) }
     // Adding the first account, or removing the last, starts the stack afresh.
     key(welcome) {
-        Pages(env, if (welcome) listOf(WelcomeKey) else initial, welcome, requests, onNotificationSettings, secureForms)
+        val start = if (welcome) listOf(WelcomeKey) else initial + listOfNotNull(importing?.let(::ImportKey))
+        Pages(env, start, welcome, requests, onNotificationSettings, secureForms) { importing = it }
     }
 }
 
@@ -129,6 +139,7 @@ private fun Pages(
     requests: Flow<NavKey>,
     onNotificationSettings: () -> Unit,
     secureForms: Boolean,
+    onImporting: (String?) -> Unit,
 ) {
     val backStack = rememberNavBackStack(*initial.toTypedArray())
     val snackbars = remember { SnackbarHostState() }
@@ -140,12 +151,14 @@ private fun Pages(
     }
 
     fun back() {
+        if (backStack.lastOrNull() is ImportKey) onImporting(null)
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
 
     fun selectTab(index: Int) {
         val key = tabKeys[index]
         if (backStack.lastOrNull() == key) return
+        onImporting(null)
         previousTab = tabOf(backStack)
         backStack.add(InboxKey)
         while (backStack.size > 1) backStack.removeAt(0)
@@ -154,6 +167,11 @@ private fun Pages(
 
     fun leaveAddFlow() {
         while (backStack.size > 1 && addFlow(backStack.lastOrNull())) back()
+    }
+
+    fun leaveImport() {
+        onImporting(null)
+        while (backStack.size > 1 && (backStack.last() is ImportKey || backStack.last() is ScanKey || addFlow(backStack.last()))) back()
     }
 
     if (!welcome) {
@@ -212,7 +230,7 @@ private fun Pages(
                         predictivePopTransitionSpec = swipePageAway(),
                         entryProvider = entryProvider {
                             entry<WelcomeKey> {
-                                WelcomeScreen(onAddAccount = { push(AddProviderKey) })
+                                WelcomeScreen(onAddAccount = { push(AddProviderKey) }, onScan = { push(ScanKey) })
                             }
                             entry<InboxKey> {
                                 withBar(0) {
@@ -279,11 +297,12 @@ private fun Pages(
                                         },
                                         onOpenAccount = { push(AddAccountKey(it.kind, accountId = it.id)) },
                                         onAddAccount = { push(AddProviderKey) },
+                                        onShare = { push(ShareKey) },
                                     )
                                 }
                             }
                             entry<AddProviderKey> {
-                                AddProviderScreen(::back, { push(SignInKey(it)) }, { push(AddAccountKey(it)) })
+                                AddProviderScreen(::back, { push(SignInKey(it)) }, { push(AddAccountKey(it)) }, { push(ScanKey) })
                             }
                             entry<SignInKey> { key ->
                                 SignInScreen(key.kind, ::back) { push(AddAccountKey(AccountKind.IMAP, gmail = true)) }
@@ -293,7 +312,10 @@ private fun Pages(
                                     viewModel = viewModel(key = "form-$key") {
                                         AccountFormViewModel(
                                             env.accounts, env.mail, env.messenger, env.scope, key.accountId,
-                                            if (key.gmail) AccountForm.gmail() else AccountForm().withProtocol(key.kind),
+                                            when {
+                                                key.gmail -> AccountForm.gmail()
+                                                else -> scanned(key)?.let(AccountForm::of) ?: AccountForm().withProtocol(key.kind)
+                                            },
                                         )
                                     },
                                     onBack = ::back,
@@ -313,6 +335,25 @@ private fun Pages(
                                     )
                                 }
                             }
+                            entry<ShareKey> {
+                                ShareScreen(viewModel(key = "share") { ShareViewModel(env.mail, env.accounts, env.settings) }, ::back)
+                            }
+                            entry<ScanKey> {
+                                ScanScreen(::back) { code ->
+                                    // In place of the camera, so that going back does not start it again.
+                                    if (backStack.lastOrNull() == ScanKey) backStack[backStack.lastIndex] = ImportKey(code)
+                                }
+                            }
+                            entry<ImportKey> { key ->
+                                LaunchedEffect(key) { onImporting(key.code) }
+                                val model = viewModel(key = "import-${key.code}") { ImportViewModel(key.code, env.mail, env.settings) }
+                                ImportScreen(
+                                    model,
+                                    onBack = ::back,
+                                    onAdd = { i -> push(AddAccountKey(model.state.value.lines[i].setup.kind, code = key.code, position = i)) },
+                                    onDone = ::leaveImport,
+                                )
+                            }
                             entry<PrivacyKey> { PrivacyScreen(::back) }
                             entry<LicencesKey> { LicencesScreen(::back) }
                         },
@@ -325,6 +366,10 @@ private fun Pages(
         ) { Snackbar(it) }
     }
 }
+
+/** The account of a scanned code that [key] stands for. */
+private fun scanned(key: AddAccountKey): AccountSetup? =
+    (key.code?.let(TransferCode::decode) as? TransferCode.Result.Read)?.transfer?.accounts?.getOrNull(key.position)
 
 @Composable
 private fun listViewModel(env: AppEnv, query: MailboxQuery): MailListViewModel =

@@ -86,6 +86,7 @@ dependencies {
     implementation(project(":feature:compose"))
     implementation(project(":feature:accounts"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:transfer"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

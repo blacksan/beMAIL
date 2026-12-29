@@ -146,7 +146,7 @@ private fun Letter(letter: String) {
 }
 
 @Composable
-fun AddProviderScreen(onBack: () -> Unit, onSignIn: (AccountKind) -> Unit, onOther: (AccountKind) -> Unit) {
+fun AddProviderScreen(onBack: () -> Unit, onSignIn: (AccountKind) -> Unit, onOther: (AccountKind) -> Unit, onScan: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     SetupScreen(
         "Add account",
@@ -183,6 +183,12 @@ fun AddProviderScreen(onBack: () -> Unit, onSignIn: (AccountKind) -> Unit, onOth
                 CardRow("Other, IMAP", "Synced on every device", onClick = { onOther(AccountKind.IMAP) }, leading = { TintedIcon(BeIcons.Cloud, scheme.primary) })
                 RowDivider()
                 CardRow("Other, POP3", "Downloaded and kept on this phone", onClick = { onOther(AccountKind.POP3) }, leading = { TintedIcon(BeIcons.Device, scheme.secondary) })
+            }
+        }
+        item {
+            SectionLabel("beMAIL on another device")
+            AppCard(Modifier.padding(horizontal = 16.dp)) {
+                CardRow("Scan a code", "Copies the settings; you type the password", onClick = onScan, leading = { TintedIcon(BeIcons.Qr, scheme.primary) })
             }
         }
         item { NoteLine(BeIcons.Lock, AppTheme.extended.success, "Your password is encrypted on this phone and only sent to your own mail servers.") }

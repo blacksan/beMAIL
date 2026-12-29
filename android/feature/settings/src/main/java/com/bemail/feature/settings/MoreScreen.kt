@@ -180,6 +180,9 @@ private val PRIVACY = listOf(
         "Mail, attachments and drafts are kept in the app’s private storage, which other apps cannot read. They are not " +
         "encrypted by beMAIL itself; your phone’s storage encryption protects them when it is locked after a restart. " +
         "Passwords are encrypted with a key held by Android’s Keystore. Nothing is included in Android backups.",
+    "Setting up another device" to
+        "The code beMAIL shows for another device holds your addresses, names and mail server settings, never a password. " +
+        "The camera is used only to scan such a code; the picture is not saved or sent.",
     "Removing it" to
         "Removing an account deletes its password and mail from this phone. Uninstalling beMAIL deletes everything it " +
         "stored. Neither changes the mail on your server.",
@@ -215,7 +218,7 @@ fun LicencesScreen(onBack: () -> Unit) {
         listOf(
             "Outfit typeface, SIL Open Font License 1.1" to context.asset("licenses/outfit-OFL.txt"),
             "AndroidX, Jetpack Compose, Material 3, WorkManager, Kotlin, kotlinx.coroutines and kotlinx.serialization, " +
-                "Java Native Access (used under Apache 2.0) and rustls-platform-verifier, Apache License 2.0" to
+                "Java Native Access (used under Apache 2.0), CameraX, ZXing and rustls-platform-verifier, Apache License 2.0" to
                 context.asset("licenses/apache-2.0.txt"),
             "Rust parts of the mail engine" to context.asset("licenses/rust.txt"),
         )

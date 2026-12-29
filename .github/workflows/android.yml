@@ -145,7 +145,7 @@ jobs:
           "$tools/zipalign" -c -P 16 4 "$apk" || { echo "::error::the APK is not 16 KB aligned"; exit 1; }
           permissions="$("$tools/aapt2" dump permissions "$apk" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort | tr '\n' ' ')"
           echo "::notice title=Permissions::$permissions"
-          expected="android.permission.ACCESS_NETWORK_STATE android.permission.INTERNET android.permission.POST_NOTIFICATIONS android.permission.RECEIVE_BOOT_COMPLETED android.permission.WAKE_LOCK com.bemail.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION "
+          expected="android.permission.ACCESS_NETWORK_STATE android.permission.CAMERA android.permission.INTERNET android.permission.POST_NOTIFICATIONS android.permission.RECEIVE_BOOT_COMPLETED android.permission.WAKE_LOCK com.bemail.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION "
           [ "$permissions" = "$expected" ] || { echo "::error::unexpected permissions: $permissions"; exit 1; }
           echo "::notice title=APK size::$(stat -c %s "$apk") bytes"
 
@@ -214,7 +214,7 @@ jobs:
           name: e2e-${{ github.run_number }}
           path: ${{ runner.temp }}/e2e
       - name: Mail servers
-        run: sudo apt-get update && sudo apt-get install -y dovecot-imapd dovecot-pop3d
+        run: sudo apt-get update && sudo apt-get install -y dovecot-imapd dovecot-pop3d zbar-tools
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -225,6 +225,7 @@ jobs:
           api-level: 34
           arch: x86_64
           profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
           script: python3 android/tools/e2e.py "$(find "$RUNNER_TEMP/e2e" -name app-e2e.apk)" "$(dirname "$(find "$RUNNER_TEMP/e2e" -name ca.pem)")" e2e
       - uses: actions/upload-artifact@v4
         if: always()

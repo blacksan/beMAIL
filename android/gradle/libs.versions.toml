@@ -18,6 +18,8 @@ jna = "5.17.0"
 # Must match rustls-platform-verifier-android in Cargo.lock; its AAR is kept in android/maven.
 rustlsPlatformVerifier = "0.2.0"
 work = "2.11.0"
+camera = "1.6.2"
+zxing = "3.5.4"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -51,6 +53,9 @@ jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 rustls-platform-verifier = { module = "org.rustls:rustls-platform-verifier", version.ref = "rustlsPlatformVerifier" }
 lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }
 work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 
 [plugins]
