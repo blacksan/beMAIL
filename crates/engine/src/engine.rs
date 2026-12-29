@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::api::*;
 use crate::auth::Credentials;
+use crate::calendar::{self, Calendar};
 use crate::imap::{Client, sync as imap_sync};
 use crate::net::{self, Network};
 use crate::store::{OpKind, Outgoing, Store, io_error, now};
@@ -50,7 +51,7 @@ impl Default for EngineOptions {
 }
 
 /// Long enough to mean "until woken".
-const IDLE_FOREVER: Duration = Duration::from_secs(365 * 24 * 3600);
+pub(crate) const IDLE_FOREVER: Duration = Duration::from_secs(365 * 24 * 3600);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -83,11 +84,17 @@ struct Served {
 
 impl Signal {
     /// Asks for a check of everything and returns its number.
-    fn ask(&self) -> u64 {
+    pub(crate) fn ask(&self) -> u64 {
         let number = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
         self.full.store(true, Ordering::SeqCst);
         self.notify();
         number
+    }
+
+    /// The number asked for, and whether a check of everything was.
+    pub(crate) fn begin(&self) -> (u64, bool) {
+        let number = self.asked.load(Ordering::SeqCst);
+        (number, self.full.swap(false, Ordering::SeqCst))
     }
 
     /// The message lists are as they were after request `number`, or could not be read.
@@ -101,14 +108,14 @@ impl Signal {
     }
 
     /// A full check that began after request `number` has ended, well or not.
-    fn serve(&self, number: u64) {
+    pub(crate) fn serve(&self, number: u64) {
         self.serve_lists(number);
         let mut served = lock(&self.served);
         served.all = served.all.max(number);
         self.done.notify_all();
     }
 
-    fn wait_served(&self, number: u64, limit: Duration) -> bool {
+    pub(crate) fn wait_served(&self, number: u64, limit: Duration) -> bool {
         self.wait_for(number, limit, |s| s.all)
     }
 
@@ -125,7 +132,7 @@ impl Signal {
         reached(&guard) >= number
     }
 
-    fn notify(&self) {
+    pub(crate) fn notify(&self) {
         self.wake.store(true, Ordering::SeqCst);
         let _guard = lock(&self.mutex);
         self.condvar.notify_all();
@@ -175,6 +182,7 @@ pub(crate) struct Inner {
     pub options: EngineOptions,
     pub stop: Arc<AtomicBool>,
     pub sender: Signal,
+    pub calendar: Calendar,
     secrets: Arc<dyn SecretStore>,
     install: String,
     events: Mutex<Listeners>,
@@ -204,6 +212,14 @@ impl Inner {
 
     fn secret_key(&self, account: AccountId) -> String {
         format!("{}/{account}", self.install)
+    }
+
+    pub(crate) fn secret(&self, account: AccountId) -> Result<Option<Secret>> {
+        self.secrets.get(&self.secret_key(account))
+    }
+
+    pub(crate) fn watching(&self) -> bool {
+        self.watching.load(Ordering::SeqCst)
     }
 
     pub fn credentials(&self, account: AccountId, s: &AccountSettings) -> Result<Credentials> {
@@ -236,7 +252,7 @@ impl Inner {
         }
     }
 
-    fn interval(&self, s: &AccountSettings) -> Duration {
+    pub(crate) fn interval(&self, s: &AccountSettings) -> Duration {
         self.options.check_interval.unwrap_or_else(|| {
             Duration::from_secs(u64::from(s.check_every_minutes.clamp(1, 24 * 60)) * 60)
         })
@@ -536,10 +552,11 @@ impl Inner {
 }
 
 pub struct Engine {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
     sender: Option<JoinHandle<()>>,
     /// Reads older mail for address suggestions, once.
     indexer: Option<JoinHandle<()>>,
+    calendar_thread: Option<JoinHandle<()>>,
 }
 
 /// Small enough that nothing else waits noticeably for the database.
@@ -587,12 +604,15 @@ impl Engine {
         store.clean_outbox_files()?;
         let install = store.install_id()?;
         let watching = AtomicBool::new(options.watch);
+        let accounts: Vec<AccountId> = store.all_settings()?.into_iter().map(|a| a.0).collect();
+        let calendar = Calendar::open(&store.dir, &accounts)?;
         let inner = Arc::new(Inner {
             store,
             network,
             options,
             stop: Arc::default(),
             sender: Signal::default(),
+            calendar,
             secrets,
             install,
             events: Mutex::new(Listeners {
@@ -608,6 +628,7 @@ impl Engine {
             inner,
             sender: None,
             indexer: None,
+            calendar_thread: None,
         };
         let inner = engine.inner.clone();
         engine.indexer = Some(
@@ -621,6 +642,13 @@ impl Engine {
             thread::Builder::new()
                 .name("bemail-outbox".into())
                 .spawn(move || sender::run(&inner))
+                .map_err(io_error)?,
+        );
+        let inner = engine.inner.clone();
+        engine.calendar_thread = Some(
+            thread::Builder::new()
+                .name("bemail-calendar".into())
+                .spawn(move || calendar::run(&inner))
                 .map_err(io_error)?,
         );
         for (id, _) in engine.inner.store.all_settings()? {
@@ -697,6 +725,11 @@ impl Engine {
                 w.signal.notify();
             }
         }
+        if watching {
+            self.inner.calendar.signal.ask();
+        } else {
+            self.inner.calendar.signal.notify();
+        }
     }
 
     /// Checks every account and waits, up to `limit`, until each has finished (or failed)
@@ -707,6 +740,7 @@ impl Engine {
             .values()
             .map(|w| (w.signal.clone(), w.signal.ask()))
             .collect();
+        let calendar = self.inner.calendar.signal.ask();
         self.inner.store.hurry_retries()?;
         self.inner.sender.notify();
         let mut finished = true;
@@ -714,6 +748,9 @@ impl Engine {
             let left = until.saturating_duration_since(Instant::now());
             finished &= signal.wait_served(number, left);
         }
+        // Waited for, so that reminders are current; being slow is not a failed check.
+        let left = until.saturating_duration_since(Instant::now());
+        self.inner.calendar.signal.wait_served(calendar, left);
         while self.inner.store.outbox_busy()? {
             if Instant::now() >= until {
                 return Ok(false);
@@ -735,6 +772,7 @@ impl Engine {
                 (w.signal.clone(), w.signal.ask())
             })
             .collect();
+        self.inner.calendar.signal.ask();
         self.inner.store.hurry_retries()?;
         self.inner.sender.notify();
         let mut finished = true;
@@ -760,6 +798,7 @@ impl Engine {
             return Err(e);
         }
         self.start(id)?;
+        self.inner.calendar.signal.ask();
         self.inner.emit(Event::AccountsChanged);
         Ok(id)
     }
@@ -867,6 +906,8 @@ impl Drop for Engine {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::SeqCst);
         self.inner.sender.notify();
+        self.inner.calendar.cancel(None);
+        self.inner.calendar.signal.notify();
         let workers: Vec<Worker> = lock(&self.inner.workers).drain().map(|(_, w)| w).collect();
         for w in &workers {
             w.cancel.store(true, Ordering::SeqCst);
@@ -875,7 +916,7 @@ impl Drop for Engine {
         for w in workers {
             w.stop();
         }
-        for t in [self.sender.take(), self.indexer.take()]
+        for t in [self.sender.take(), self.indexer.take(), self.calendar_thread.take()]
             .into_iter()
             .flatten()
         {
@@ -981,6 +1022,7 @@ impl MailService for Engine {
                     .update_account(id, &settings, other_mailbox)
             });
         self.start(id)?;
+        self.inner.calendar.account_changed(id)?;
         self.inner.emit(Event::AccountsChanged);
         result
     }
@@ -989,11 +1031,13 @@ impl MailService for Engine {
         self.inner.store.account_settings(id)?;
         self.halt(id);
         self.inner.store.delete_account(id)?;
+        self.inner.calendar.remove_account(id)?;
         self.inner.store.clean_outbox_files()?;
         lock(&self.inner.states).remove(&id);
         let secret = self.inner.secrets.delete(&self.inner.secret_key(id));
         self.inner.emit(Event::AccountsChanged);
         self.inner.emit(Event::DraftsChanged);
+        self.inner.emit(Event::CalendarChanged);
         secret
     }
 
@@ -1003,6 +1047,7 @@ impl MailService for Engine {
                 w.signal.ask();
             }
         }
+        self.inner.calendar.signal.ask();
         self.inner.store.hurry_retries()?;
         self.inner.sender.notify();
         Ok(())
