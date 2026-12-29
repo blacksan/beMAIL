@@ -51,7 +51,7 @@ const FONT_FILES: [&[u8]; 6] = [
 ];
 
 const USAGE: &str = "usage: bemail [mailto:address] [--demo] [--demo-empty] [--demo-offline] \
-[--demo-bulk N] [--layout mac|windows|linux] [--theme light|dark] [--data-dir DIR] \
+[--demo-conflict] [--demo-bulk N] [--layout mac|windows|linux] [--theme light|dark] [--data-dir DIR] \
 [--search TEXT] [--phone] [--smoke OUT.json]";
 
 #[derive(Default)]
@@ -84,6 +84,10 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args
             Some("--demo-offline") => {
                 parsed.demo = true;
                 parsed.options.offline = true;
+            }
+            Some("--demo-conflict") => {
+                parsed.demo = true;
+                parsed.options.conflict = true;
             }
             Some("--demo-bulk") => {
                 parsed.demo = true;

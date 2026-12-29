@@ -247,6 +247,7 @@ pub(super) fn fill(state: &mut State, options: &Options) {
             options,
         ),
     ];
+    super::calendar::fill(state, &accounts, options);
     for (ix, id) in accounts.into_iter().enumerate() {
         state.folder_for(id, FolderRole::Inbox);
         if ix < 3 {

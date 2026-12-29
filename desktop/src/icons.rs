@@ -35,6 +35,7 @@ assets!(
     "clip",
     "options",
     "accounts",
+    "calendar",
     "add",
     "check",
     "lock",
