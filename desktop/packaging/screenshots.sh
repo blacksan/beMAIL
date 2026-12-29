@@ -57,5 +57,7 @@ shot event-light --theme light --show event
 shot event-form-dark --theme dark --show event-form
 shot event-form-light --theme light --show event-form
 shot calendars --theme light --show calendars
+shot suggestions-dark --theme dark --show suggestions
+shot suggestions-light --theme light --show suggestions
 shot editor --theme light "mailto:someone@example.com?subject=Hello&body=A%20first%20line"
 ls -l "$out"

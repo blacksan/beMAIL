@@ -111,6 +111,28 @@ impl Mail {
             .child(rule(&t))
             .child(
                 self.setting(
+                    "line-search",
+                    "Suggest from the directory",
+                    "What you type in To, Cc and Bcc is looked up on the mail server you send from, if it is a Zimbra server",
+                )
+                .child(
+                    switch(
+                        &t,
+                        "search-directory",
+                        "Suggest from the directory",
+                        s.search_directory,
+                    )
+                    .debug_selector(|| "search-directory".into())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings.search_directory = !this.settings.search_directory;
+                        this.save_settings(cx);
+                        cx.notify();
+                    })),
+                ),
+            )
+            .child(rule(&t))
+            .child(
+                self.setting(
                     "cloud",
                     "Show remote images",
                     "Off: senders cannot tell that you opened their mail",

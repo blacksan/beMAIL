@@ -24,6 +24,8 @@ pub struct Settings {
     /// Off unless asked for: remote images tell the sender the mail was opened.
     pub show_remote_images: bool,
     pub undo_send_seconds: u32,
+    /// Look recipients up on the mail server of the sending account too.
+    pub search_directory: bool,
     pub notifications: bool,
     /// Ring the calendar's reminders.
     pub reminders: bool,
@@ -38,6 +40,7 @@ impl Default for Settings {
             check_every_minutes: 10,
             show_remote_images: false,
             undo_send_seconds: 10,
+            search_directory: true,
             notifications: true,
             reminders: true,
             window: None,
@@ -98,6 +101,10 @@ mod tests {
         assert_eq!(Settings::load(&path), settings);
         std::fs::write(&path, "{\"undo_send_seconds\": 5}").expect("write");
         assert_eq!(Settings::load(&path).undo_send_seconds, 5);
+        assert!(
+            Settings::load(&path).search_directory,
+            "on unless turned off"
+        );
         std::fs::write(&path, "not json").expect("write");
         assert_eq!(Settings::load(&path), Settings::default());
         let _ = std::fs::remove_dir_all(dir);
