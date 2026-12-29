@@ -6,12 +6,16 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,9 +33,6 @@ import com.bemail.app.update.Updates
 import com.bemail.core.data.AccountManager
 import com.bemail.core.data.AttachmentStaging
 import com.bemail.core.data.MailRepository
-import com.bemail.core.testing.SampleMailRepository
-import com.bemail.core.testing.InMemoryDraftRepository
-import com.bemail.core.testing.InMemorySettingsRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.AccountKind
@@ -47,6 +48,9 @@ import com.bemail.core.model.ServerSetup
 import com.bemail.core.model.Settings
 import com.bemail.core.model.Transfer
 import com.bemail.core.model.TransferCode
+import com.bemail.core.testing.InMemoryDraftRepository
+import com.bemail.core.testing.InMemorySettingsRepository
+import com.bemail.core.testing.SampleMailRepository
 import com.bemail.feature.message.RenderedMail
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
@@ -238,8 +242,9 @@ class ScreenTest {
     @Test
     fun oneBarBetweenTabsAndPages() {
         show(InboxKey)
+        val aTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         fun tab(name: String) {
-            compose.onNodeWithContentDescription(name).performClick()
+            compose.onNode(aTab and hasContentDescription(name)).performClick()
             compose.waitForIdle()
         }
         tab("Starred")
@@ -249,7 +254,7 @@ class ScreenTest {
         compose.onNodeWithText("All inboxes").assertIsDisplayed()
         compose.onNodeWithText("Budget review moved to Thursday").performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Calendar").assertDoesNotExist()
+        compose.onNode(aTab).assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         tab("Calendar")
