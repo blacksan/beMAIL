@@ -40,6 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bemail.core.designsystem.component.AppCard
@@ -60,6 +67,19 @@ import com.bemail.core.model.Attachment
 import com.bemail.core.ui.Avatar
 import com.bemail.core.ui.MessageRow
 import com.bemail.core.ui.fileSize
+
+private val webAddress = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE)
+
+/** [text] with its web addresses made links, without the punctuation of the sentence around them. */
+internal fun withLinks(text: String, colour: Color): AnnotatedString = buildAnnotatedString {
+    append(text)
+    webAddress.findAll(text).forEach { found ->
+        var url = found.value.trimEnd('.', ',', ';', ':', '!', '?', '\'', '*', '_', ']', '}')
+        if (url.endsWith(')') && '(' !in url) url = url.trimEnd(')')
+        val style = SpanStyle(color = colour, textDecoration = TextDecoration.Underline)
+        addLink(LinkAnnotation.Url(url, TextLinkStyles(style)), found.range.first, found.range.first + url.length)
+    }
+}
 
 /** The colours of the card a message lies on. */
 @Composable
@@ -135,8 +155,9 @@ fun MessageScreen(
                                 }
                                 HtmlBody(html, allowRemote = state.showPictures)
                             } else {
+                                val linkColour = MaterialTheme.colorScheme.primary
                                 SelectionContainer {
-                                    Text(message.bodyText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(remember(message.bodyText, linkColour) { withLinks(message.bodyText, linkColour) }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                                 }
                             }
                         }
