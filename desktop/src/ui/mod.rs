@@ -7,6 +7,9 @@ mod chrome;
 pub mod compose;
 #[cfg(all(test, target_os = "linux"))]
 mod e2e;
+// Shown by the calendar screen, which comes from another branch.
+#[allow(dead_code)]
+pub mod event;
 mod list;
 mod ops;
 mod overlay;
@@ -186,6 +189,7 @@ pub fn bind_keys(cx: &mut App) {
     ]);
     calendar::bind_keys(cx);
     compose::bind_keys(cx);
+    event::bind_keys(cx);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
