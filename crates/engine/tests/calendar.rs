@@ -651,6 +651,11 @@ struct Zimbra {
     requests: Vec<(String, String, bool)>,
     /// Where `/.well-known/caldav` points.
     well_known: Option<String>,
+    /// The password its search service takes; `None` if it has none.
+    soap: Option<&'static str>,
+    /// What was asked there, and the token that is good now.
+    asked: Vec<String>,
+    token: u32,
     /// Apply the next change and hang up without answering.
     lose_answer: bool,
 }
@@ -705,6 +710,65 @@ fn collection(name: &str, title: &str, holds: &str, privilege: &str, ctag: u32) 
 }
 
 impl Zimbra {
+    /// The search service behind the webmail.
+    fn soap(&mut self, body: &str) -> (u16, String, String) {
+        let answer = |status, body: String| {
+            let text = format!(
+                "<soap:Envelope xmlns:soap=\"http://www.w3.org/2003/05/soap-envelope\">\
+                 <soap:Header><context xmlns=\"urn:zimbra\"/></soap:Header>\
+                 <soap:Body>{body}</soap:Body></soap:Envelope>"
+            );
+            (status, "Content-Type: text/xml\r\n".into(), text)
+        };
+        let fault = |code: &str| {
+            let text = format!(
+                "<soap:Fault><soap:Detail><Error xmlns=\"urn:zimbra\"><Code>{code}</Code>\
+                 </Error></soap:Detail></soap:Fault>"
+            );
+            answer(500, text)
+        };
+        let Some(password) = self.soap else {
+            return (404, String::new(), String::new());
+        };
+        if body.contains("<AuthRequest") {
+            self.asked.push("sign in".into());
+            assert!(body.contains(">alice@example.test</account>"), "{body}");
+            let password = password.replace('"', "&quot;");
+            if !body.contains(&format!("<password>{password}</password>")) {
+                return fault("account.AUTH_FAILED");
+            }
+            self.token += 1;
+            return answer(
+                200,
+                format!(
+                    "<AuthResponse xmlns=\"urn:zimbraAccount\"><authToken>t{}</authToken>\
+                     </AuthResponse>",
+                    self.token
+                ),
+            );
+        }
+        if !body.contains(&format!("<authToken>t{}</authToken>", self.token)) || self.token == 0 {
+            self.asked.push("no token".into());
+            return fault("service.AUTH_REQUIRED");
+        }
+        let name = body.split(" name=\"").nth(1).unwrap();
+        let name = name.split('"').next().unwrap();
+        self.asked.push(name.into());
+        let people = [
+            "Brian Kariuki &lt;brian@icta.test&gt;",
+            "&lt;brenda@icta.test&gt;",
+        ];
+        let found: String = people
+            .iter()
+            .filter(|p| p.to_lowercase().contains(name))
+            .map(|p| format!("<match type=\"gal\" email=\"{p}\"/>"))
+            .collect();
+        let text = format!(
+            "<AutoCompleteResponse xmlns=\"urn:zimbraMail\">{found}</AutoCompleteResponse>"
+        );
+        answer(200, text)
+    }
+
     /// `(status, headers, body)`
     fn answer(
         &mut self,
@@ -857,7 +921,10 @@ fn serve(state: Arc<Mutex<Zimbra>>) -> u16 {
                 state
                     .requests
                     .push((method.clone(), path.clone(), signed_in));
-                if signed_in {
+                if path == "/service/soap" {
+                    assert!(!signed_in);
+                    state.soap(&body)
+                } else if signed_in {
                     let answer = state.answer(&method, &path, &headers, &body);
                     if method == "PUT" && std::mem::take(&mut state.lose_answer) {
                         return;
@@ -948,6 +1015,55 @@ fn a_zimbra_like_server() {
         .unwrap();
     s.synced();
     assert_eq!(state.lock().unwrap().events.len(), 1);
+}
+
+#[test]
+fn the_directory_of_a_zimbra_like_server() {
+    let Some(dovecot) = dovecot() else { return };
+    let zimbra = |soap| {
+        Arc::new(Mutex::new(Zimbra {
+            soap,
+            ..Zimbra::default()
+        }))
+    };
+    let state = zimbra(Some(PASSWORD));
+    let s = setup(&dovecot, serve(state.clone()), &[]);
+    let find = |s: &Setup, text: &str| {
+        let found = s.engine.search_directory(s.account, text);
+        found.map(|p| p.into_iter().map(|a| (a.name, a.email)).collect::<Vec<_>>())
+    };
+    let asked = |state: &Mutex<Zimbra>| std::mem::take(&mut state.lock().unwrap().asked);
+    let brian = ("Brian Kariuki".to_owned(), "brian@icta.test".to_owned());
+    let brenda = (String::new(), "brenda@icta.test".to_owned());
+
+    // The password is only sent once the server has shown what it is; then once.
+    assert_eq!(find(&s, " br ").unwrap(), [brian.clone(), brenda]);
+    assert_eq!(asked(&state), ["no token", "sign in", "br"]);
+    assert_eq!(find(&s, "kari").unwrap()[..], *std::slice::from_ref(&brian));
+    assert_eq!(asked(&state), ["kari"]);
+    // Too short to ask.
+    assert!(find(&s, "b").unwrap().is_empty());
+    assert!(asked(&state).is_empty());
+    // The token ran out.
+    state.lock().unwrap().token += 1;
+    assert_eq!(find(&s, "brian").unwrap(), [brian]);
+    assert_eq!(asked(&state), ["no token", "sign in", "brian"]);
+
+    // A refused password is not tried again.
+    let state = zimbra(Some("another"));
+    let s = setup(&dovecot, serve(state.clone()), &[]);
+    assert_eq!(find(&s, "br"), Err(Error::Auth));
+    assert_eq!(find(&s, "bri"), Ok(Vec::new()));
+    assert_eq!(asked(&state), ["no token", "sign in"]);
+
+    // No such service: asked once, without a password.
+    let state = zimbra(None);
+    let s = setup(&dovecot, serve(state.clone()), &[]);
+    assert_eq!(find(&s, "br"), Ok(Vec::new()));
+    assert_eq!(find(&s, "bri"), Ok(Vec::new()));
+    let state = state.lock().unwrap();
+    let to_soap = |r: &&(String, String, bool)| r.1.contains("soap");
+    assert_eq!(state.requests.iter().filter(to_soap).count(), 1);
 }
 
 #[test]

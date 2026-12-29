@@ -117,6 +117,16 @@ class EngineMailRepository(private val engine: MailEngine, private val drafts: E
         emptyList()
     }
 
+    override suspend fun searchDirectory(accountId: String, text: String): List<Address> = try {
+        val account = accountId.toLongOrNull()
+        val found = if (account == null) emptyList() else engine.call { searchDirectory(account, text) }.map { it.toModel() }
+        found.forEach(::remember)
+        found
+    } catch (e: MailFailure) {
+        // Offline, or refused: the suggestions from the phone stand on their own.
+        emptyList()
+    }
+
     override suspend fun refresh(): String? = try {
         engine.call {
             // Only the message lists: bodies and the outbox carry on by themselves.

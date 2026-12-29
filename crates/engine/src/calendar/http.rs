@@ -318,6 +318,9 @@ pub fn status_error(status: u16) -> Error {
     Error::Server(format!("{words} ({status})"))
 }
 
+/// A connection kept open between uses.
+pub struct Parked((String, u16, Conn));
+
 /// One account's calendar server.
 pub struct Http<'a> {
     network: &'a Network,
@@ -355,6 +358,28 @@ impl<'a> Http<'a> {
         })
     }
 
+    /// Without a name or password: never sends any.
+    pub fn anonymous(network: &'a Network, cancel: Arc<AtomicBool>, origin: &str) -> Self {
+        Self {
+            network,
+            cancel,
+            login: Zeroizing::default(),
+            origin: origin.to_ascii_lowercase(),
+            asked: false,
+            conn: None,
+        }
+    }
+
+    /// The open connection, to go on with later.
+    pub fn park(self) -> Option<Parked> {
+        self.conn.map(Parked)
+    }
+
+    pub fn resume(&mut self, mut parked: Parked, cancel: Arc<AtomicBool>) {
+        parked.0.2.cancel_with(cancel);
+        self.conn = Some(parked.0);
+    }
+
     fn allowed(&self, url: &Url) -> Result<()> {
         if same_domain(&self.origin, &url.host) {
             Ok(())
@@ -365,7 +390,8 @@ impl<'a> Http<'a> {
         }
     }
 
-    fn once(
+    /// One request. The password goes with it only if [`Self::send`] was asked for it.
+    pub fn once(
         &mut self,
         method: &str,
         url: &Url,

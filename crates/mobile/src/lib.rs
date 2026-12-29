@@ -751,6 +751,11 @@ impl MailCore {
         Ok(self.engine().suggest_addresses(&prefix, limit as usize)?)
     }
 
+    /// People the account's own server knows. Waits for the server, up to some seconds.
+    pub fn search_directory(&self, account: i64, text: String) -> Result<Vec<Address>> {
+        Ok(self.engine().search_directory(account, &text)?)
+    }
+
     pub fn take_notice(&self, account: i64) -> Option<String> {
         self.engine().take_notice(account)
     }

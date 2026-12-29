@@ -51,6 +51,10 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
         viewModelScope.launch { repository.setWallpaperColors(on) }
     }
 
+    fun setSearchDirectory(on: Boolean) {
+        viewModelScope.launch { repository.setSearchDirectory(on) }
+    }
+
     fun setAutoUpdate(on: Boolean) {
         viewModelScope.launch { repository.setAutoUpdate(on) }
     }
@@ -143,6 +147,17 @@ fun MoreScreen(
                         subtitle = "One category for each account",
                         onClick = onNotifications,
                         leading = { TintedIcon(BeIcons.Inbox, scheme.primary) },
+                    )
+                }
+            }
+            item(key = "writing") {
+                SectionLabel("Writing")
+                AppCard(Modifier.padding(horizontal = 16.dp)) {
+                    SwitchRow(
+                        "Suggest from the directory",
+                        "What you type in To, Cc and Bcc is looked up on the mail server you send from, if it is a Zimbra server",
+                        settings.searchDirectory,
+                        viewModel::setSearchDirectory,
                     )
                 }
             }

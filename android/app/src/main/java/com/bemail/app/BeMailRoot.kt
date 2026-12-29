@@ -101,6 +101,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -308,6 +309,7 @@ private fun Pages(
                                         ComposeViewModel(
                                             args, env.mail, env.drafts, env.staging, env.messenger,
                                             env.clock, env.scope,
+                                            searchDirectory = { env.settings.settings.first().searchDirectory },
                                         )
                                     },
                                     mode = key.mode,

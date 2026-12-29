@@ -11,7 +11,10 @@ delete an event with other people invited, your server may email them; beMAIL sa
 account under More, "Calendars".
 
 **Address suggestions.** While you type a recipient, beMAIL suggests people from the mail already on the phone,
-leaving out Spam and Trash. Nothing is sent anywhere to do this, and the phone's address book is not read.
+leaving out Spam and Trash, and does not read the phone's address book. If the account you send from is on a Zimbra
+server, what you type there is also looked up in that server's contacts and staff directory, over an encrypted connection
+and with the account's own password. The people found are not kept on the phone unless you write to them. Turn this off
+under More, "Suggest from the directory".
 
 **Updates.** When you open beMAIL it asks GitHub, where it is published, whether there is a newer version, at most once
 an hour, and downloads it on Wi-Fi. GitHub sees your internet address and the name beMAIL, nothing about you or your

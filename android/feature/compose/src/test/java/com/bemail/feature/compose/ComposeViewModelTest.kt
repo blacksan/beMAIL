@@ -207,6 +207,55 @@ class ComposeViewModelTest {
         assertEquals(emptyList<String>(), vm.offered())
     }
 
+    /** The server knows [staff]; the mail knows [people]. */
+    private inner class Office(mail: MailRepository, private val staff: List<Address>) : MailRepository by mail {
+        val asked = mutableListOf<String>()
+
+        override suspend fun suggest(prefix: String) = people.filter { it.startsWith(prefix) }.take(2).map { Address(it, it) }
+
+        override suspend fun searchDirectory(accountId: String, text: String): List<Address> {
+            asked += text
+            delay(500)
+            return staff.filter { it.name.contains(text, ignoreCase = true) }
+        }
+    }
+
+    private val staff = listOf(
+        Address("Brian One", "BRIAN1@example.com"),
+        Address("Michael Brian", "michael@office.test"),
+        Address("Brianna", "brianna@office.test"),
+    )
+
+    @Test
+    fun theDirectoryFollowsThePeopleFromTheMail() = runTest(dispatcher) {
+        val office = Office(SampleMailRepository(clock, this, drafts), staff)
+        val vm = ComposeViewModel(
+            ComposeArgs(ComposeMode.NEW), office, drafts, staging, Messenger(), clock, this, searchDirectory = { true },
+        )
+        val own = listOf("brian1@example.com", "brian2@example.com")
+        vm.type(Field.TO, "br")
+        advanceTimeBy(SUGGEST_DELAY_MS + 1)
+        assertEquals(own, vm.offered())
+        // Overtaken before the server was asked.
+        vm.type(Field.TO, "bri")
+        advanceUntilIdle()
+        assertEquals(listOf("bri"), office.asked)
+        assertEquals(own + "michael@office.test" + "brianna@office.test", vm.offered())
+        // Those that still fit stay while the server is asked again.
+        vm.type(Field.TO, "briann")
+        advanceTimeBy(SUGGEST_DELAY_MS + 1)
+        assertEquals(listOf("brianna@office.test"), vm.offered())
+    }
+
+    @Test
+    fun theDirectoryIsNotAskedWhenTurnedOff() = runTest(dispatcher) {
+        val office = Office(SampleMailRepository(clock, this, drafts), staff)
+        val vm = viewModel(ComposeArgs(ComposeMode.NEW), office)
+        vm.type(Field.TO, "bri")
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), office.asked)
+    }
+
     @Test
     fun replyAllLeavesOutTheOwnAddress() {
         val source = MailMessage(

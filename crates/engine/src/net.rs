@@ -242,6 +242,11 @@ fn waiting(e: &io::Error) -> bool {
 }
 
 impl Conn {
+    /// A new way to stop, for a connection that goes on to other work.
+    pub fn cancel_with(&mut self, cancel: Arc<AtomicBool>) {
+        self.cancel = cancel;
+    }
+
     pub fn error(&self, reason: impl ToString) -> Error {
         Error::Connect {
             host: self.host.clone(),
