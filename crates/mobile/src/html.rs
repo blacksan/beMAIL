@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ammonia::{Builder, UrlRelative};
 
 use crate::RenderedHtml;
-use crate::colour::{HtmlTheme, Role};
+use crate::colour::{HtmlTheme, Role, split};
 
 fn csp(allow_remote: bool) -> String {
     let images = if allow_remote {
@@ -34,6 +34,47 @@ where
     rule
 }
 
+/// Wider than this, a fixed width was meant for a desktop.
+const WIDE: f64 = 300.0;
+/// A cell's own width holds its table open, so several of these are too wide together.
+const WIDE_CELL: f64 = 150.0;
+
+fn pixels(width: &str) -> Option<f64> {
+    let text = width.trim().trim_end_matches("!important").trim_end();
+    text.strip_suffix("px").unwrap_or(text).trim().parse().ok()
+}
+
+fn is_cell(element: &str) -> bool {
+    matches!(element, "td" | "th")
+}
+
+/// A `width` attribute that lets the mail shrink to the screen; `None` drops it.
+fn fluid_width<'a>(element: &str, value: &'a str) -> Option<&'a str> {
+    match pixels(value) {
+        Some(w) if is_cell(element) && w > WIDE_CELL => None,
+        Some(w) if w > WIDE => Some("100%"),
+        _ => Some(value),
+    }
+}
+
+/// The same for a `style`: what was fixed becomes the most it may be.
+fn fluid_style(element: &str, style: &str) -> String {
+    let mut out = Vec::new();
+    for declaration in split(style, ';') {
+        let (name, value) = declaration.split_once(':').unwrap_or((declaration, ""));
+        let width = pixels(&value.to_ascii_lowercase());
+        match (name.trim().to_ascii_lowercase().as_str(), width) {
+            ("width", Some(w)) if is_cell(element) && w > WIDE_CELL => {}
+            ("width", Some(w)) if element != "img" && w > WIDE => {
+                out.push(format!("width:100%;max-width:{w}px;box-sizing:border-box"))
+            }
+            ("min-width", Some(w)) if w > WIDE_CELL => {}
+            _ => out.push(declaration.to_owned()),
+        }
+    }
+    out.join(";")
+}
+
 /// Removes everything active, and remote content unless `allow_remote`.
 fn sanitise(html: &str, allow_remote: bool, theme: Option<HtmlTheme>) -> (String, bool) {
     let blocked = Arc::new(AtomicBool::new(false));
@@ -45,7 +86,14 @@ fn sanitise(html: &str, allow_remote: bool, theme: Option<HtmlTheme>) -> (String
                 seen.store(true, Ordering::Relaxed);
                 return None;
             }
-            "style" => return Some(theme.map_or(Cow::Borrowed(value), |t| t.style(value))),
+            "style" => {
+                let value = fluid_style(element, value);
+                return Some(match theme {
+                    Some(t) => Cow::Owned(t.style(&value).into_owned()),
+                    None => Cow::Owned(value),
+                });
+            }
+            "width" if element != "img" => return fluid_width(element, value).map(Cow::Borrowed),
             "bgcolor" | "color" => {
                 let role = if attribute == "color" {
                     Role::Text
@@ -91,6 +139,8 @@ fn sanitise(html: &str, allow_remote: bool, theme: Option<HtmlTheme>) -> (String
     let mut builder = Builder::default();
     builder
         .add_tags(["font", "center"])
+        // Its text is not part of the mail.
+        .add_clean_content_tags(["title"])
         .add_generic_attributes(["style", "align"])
         .tag_attributes(tag_attributes)
         .url_schemes(["http", "https", "mailto", "data", "cid"].into())
@@ -190,7 +240,7 @@ mod tests {
         let html = "<table width=\"600\" bgcolor=\"#fff\"><tr><td style=\"color:#333;padding:4px\"><img src=\"data:image/png;base64,AAAA\"></td></tr></table>";
         let (out, blocked) = sanitise(html, false, None);
         assert!(!blocked);
-        for good in ["width=\"600\"", "bgcolor", "padding:4px", "data:image/png"] {
+        for good in ["width=\"100%\"", "bgcolor", "padding:4px", "data:image/png"] {
             assert!(out.contains(good), "{good} missing from {out}");
         }
     }
@@ -224,6 +274,27 @@ mod tests {
                 .contains(&csp(false))
         );
         assert!(csp(true).contains("img-src data: cid: https:"));
+    }
+
+    #[test]
+    fn a_mail_made_for_a_desktop_can_shrink() {
+        let out = clean(
+            "<html><head><title>Not the mail</title></head><body>\
+             <table width=\"640\" style=\"width:640px !important;color:red\"><tr>\
+             <td width=\"400\" style=\"min-width:320px;width: 400px\">a</td><td width=\"20\">b</td>\
+             <td width=\"50%\">c</td></tr></table><img width=\"600\" src=\"data:image/png;base64,AA\">",
+        );
+        for bad in ["Not the mail", "\"400\"", "400px", "min-width", "\"640\""] {
+            assert!(!out.contains(bad), "{bad} in {out}");
+        }
+        for good in [
+            "<table width=\"100%\" style=\"width:100%;max-width:640px;box-sizing:border-box;color:red\">",
+            "<td width=\"20\">",
+            "<td width=\"50%\">",
+            "<img width=\"600\"",
+        ] {
+            assert!(out.contains(good), "{good} not in {out}");
+        }
     }
 
     #[test]

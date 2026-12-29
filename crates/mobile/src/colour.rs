@@ -143,7 +143,7 @@ impl HtmlTheme {
                 // A tint ends just above the page, a strong colour as strong as text allows.
                 let near = floor + 0.05;
                 let strong = (a.hypot(b) / 0.15).max((0.965 - l) / 0.365);
-                near + (0.5 - near).max(0.0) * strong.clamp(0.0, 1.0)
+                near + (0.46 - near).max(0.0) * strong.clamp(0.0, 1.0)
             }
             // Strong enough for the light text it will carry.
             Role::Background if l < 0.5 || contrast(colour, Colour::of(self.text)) > 3.5 => {
@@ -228,7 +228,7 @@ fn role_of(property: &str) -> Option<Role> {
 }
 
 /// Splits at `by`, but not inside quotes or brackets.
-fn split(text: &str, by: char) -> Vec<&str> {
+pub fn split(text: &str, by: char) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut start, mut depth, mut quote) = (0, 0u32, None);
     for (i, c) in text.char_indices() {
