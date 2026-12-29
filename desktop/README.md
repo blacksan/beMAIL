@@ -20,7 +20,7 @@ Flags for development:
 | `--demo-empty`, `--demo-offline`, `--demo-bulk N` | First run, offline, a long list |
 | `--search TEXT` | Starts with a search |
 | `--phone` | Starts with "Set up a phone" open |
-| `--show calendar\|week\|event\|event-form\|calendars` | Starts the demo in that part of the calendar, or in its settings |
+| `--show calendar\|week\|event\|event-form\|calendars\|suggestions` | Starts the demo in that part of the calendar, in its settings, or in the editor with people suggested |
 | `--show original-colours\|mail-menu` | Opens the first HTML mail in its own colours, or with the reader's menu |
 | `--demo-conflict` | Starts with a calendar change the server did not take |
 | `--smoke out.json` | Drives the window, writes a report, fails if a check fails |
@@ -47,6 +47,10 @@ Add `release-notes/<version>.md`, merge, then run the "Desktop" workflow on `mai
 ## Keyboard
 
 Settings lists every shortcut. Ctrl is Cmd on macOS. The main ones: Ctrl+N new, Ctrl+R reply, Ctrl+E archive, Delete, Ctrl+K search, Ctrl+Shift+C calendar, arrows to move through the list, Shift or Ctrl with a click to select several. In the editor: Ctrl+Enter sends, Ctrl+B, I and U format.
+
+## Suggested recipients
+
+What is typed in To, Cc and Bcc offers up to five people from your mail, then up to three that only the sending account's own server knows. Up and Down move, Enter or Tab takes one, Escape closes the list. Only a Zimbra server has such a directory; Settings, "Suggest from the directory" turns asking it off. The rules are in `src/suggest.rs` and match Android's `ComposeViewModel.kt`.
 
 ## Set up a phone
 

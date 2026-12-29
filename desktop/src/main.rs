@@ -19,6 +19,7 @@ mod selection;
 mod service;
 mod settings;
 mod smoke;
+mod suggest;
 mod theme;
 mod transfer;
 mod ui;
@@ -54,7 +55,7 @@ const FONT_FILES: [&[u8]; 6] = [
 const USAGE: &str = "usage: bemail [mailto:address] [--demo] [--demo-empty] [--demo-offline] \
 [--demo-conflict] [--demo-bulk N] [--layout mac|windows|linux] [--theme light|dark] [--data-dir DIR] \
 [--search TEXT] [--phone] \
-[--show calendar|week|event|event-form|calendars|original-colours|mail-menu] [--smoke OUT.json]";
+[--show calendar|week|event|event-form|calendars|suggestions|original-colours|mail-menu] [--smoke OUT.json]";
 
 #[derive(Default)]
 struct Args {
@@ -163,7 +164,7 @@ fn window_options(layout: Layout, saved: Option<(f32, f32)>, cx: &mut App) -> Wi
 }
 
 /// The main window's state, for quitting.
-struct MainMail(WeakEntity<Mail>);
+struct MainMail(WeakEntity<Mail>, AnyWindowHandle);
 
 impl gpui_kit::Global for MainMail {}
 
@@ -213,10 +214,27 @@ fn quit(cx: &mut App) {
     .detach();
 }
 
+/// Quits, unless the main window has something to ask first.
+fn quit_if_free(cx: &mut App) {
+    let main = cx
+        .try_global::<MainMail>()
+        .and_then(|main| Some((main.0.upgrade()?, main.1)));
+    let free = main.is_none_or(|(mail, window)| {
+        window
+            .update(cx, |_, window, cx| {
+                mail.update(cx, |mail, cx| mail.may_close(window, cx))
+            })
+            .unwrap_or(true)
+    });
+    if free {
+        quit(cx);
+    }
+}
+
 /// Closing this window ends the app, editor windows included.
 fn quit_with(window: AnyWindowHandle, mail: &Entity<Mail>, cx: &mut App) {
     let main = window.window_id();
-    cx.set_global(MainMail(mail.downgrade()));
+    cx.set_global(MainMail(mail.downgrade(), window));
     cx.on_window_closed(move |cx, id| {
         if id == main {
             quit(cx);
@@ -490,7 +508,7 @@ fn main() -> Result<()> {
         // Quitting is done by `quit`, not by the last window going.
         cx.set_quit_mode(QuitMode::Explicit);
         // Deferred: the action arrives from inside a window that is about to go.
-        cx.on_action(|_: &Quit, cx| cx.defer(quit));
+        cx.on_action(|_: &Quit, cx| cx.defer(quit_if_free));
         // The system can also end the app, as from the macOS dock.
         cx.on_app_quit(|cx| {
             let service = cx

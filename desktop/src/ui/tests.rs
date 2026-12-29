@@ -15,13 +15,13 @@ use crate::service::AppService as _;
 use crate::settings::{Settings, ThemeChoice};
 use crate::transfer::Code;
 
-struct App {
-    window: AnyWindowHandle,
-    mail: Entity<Mail>,
-    service: Arc<DemoService>,
+pub(super) struct App {
+    pub window: AnyWindowHandle,
+    pub mail: Entity<Mail>,
+    pub service: Arc<DemoService>,
 }
 
-fn open(cx: &mut TestAppContext, options: Options, layout: Layout) -> App {
+pub(super) fn open(cx: &mut TestAppContext, options: Options, layout: Layout) -> App {
     // Some engine calls run on threads of their own.
     cx.executor().allow_parking();
     let service = crate::service::demo(options);
@@ -55,7 +55,7 @@ fn open(cx: &mut TestAppContext, options: Options, layout: Layout) -> App {
 }
 
 impl App {
-    fn update<R>(
+    pub fn update<R>(
         &self,
         cx: &mut TestAppContext,
         f: impl FnOnce(&mut Mail, &mut gpui_kit::Window, &mut gpui_kit::Context<Mail>) -> R,
@@ -70,7 +70,7 @@ impl App {
         result
     }
 
-    fn wait(&self, cx: &mut TestAppContext, what: &str, done: impl Fn(&Mail) -> bool) {
+    pub fn wait(&self, cx: &mut TestAppContext, what: &str, done: impl Fn(&Mail) -> bool) {
         let start = Instant::now();
         loop {
             cx.run_until_parked();
@@ -406,7 +406,7 @@ fn calendar_read(m: &Mail, cx: &gpui_kit::App) -> bool {
 }
 
 impl App {
-    fn wait_cx(
+    pub fn wait_cx(
         &self,
         cx: &mut TestAppContext,
         what: &str,
@@ -652,5 +652,68 @@ fn the_readers_menu_offers_original_colours_in_the_dark_only(cx: &mut TestAppCon
         assert!(m.original_colours.contains(&id));
         m.open_more_menu(at, window, cx);
         assert_eq!(offered(m), "Dark colours");
+    });
+}
+
+/// The calendar with the form for a new event, and something typed in it.
+fn with_a_typed_event(cx: &mut TestAppContext) -> App {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "accounts", |m| !m.accounts.is_empty());
+    app.update(cx, |m, window, cx| m.show_calendar(window, cx));
+    app.wait_cx(cx, "calendar", calendar_read);
+    app.update(cx, |m, window, cx| {
+        let calendar = m.calendar.clone().expect("calendar");
+        calendar.update(cx, |c, cx| c.new_event(c.chosen(), window, cx));
+    });
+    let start = Instant::now();
+    while !app.mail.read_with(cx, |m, cx| {
+        m.calendar.as_ref().expect("calendar").read(cx).unsaved(cx)
+    }) {
+        assert!(start.elapsed() < Duration::from_secs(10), "nothing typed");
+        cx.simulate_keystrokes(app.window, "x");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    app
+}
+
+#[gpui_kit::test]
+fn closing_asks_about_an_unsaved_event(cx: &mut TestAppContext) {
+    let app = with_a_typed_event(cx);
+    let close = |cx: &mut TestAppContext| {
+        gpui_kit::VisualTestContext::from_window(app.window, cx).simulate_close()
+    };
+    // Asked from another part of the app, with something else on top.
+    app.update(cx, |m, window, cx| {
+        m.screen = Screen::Settings;
+        m.set_up_phone(window, cx);
+    });
+    assert!(!close(cx));
+    app.update(cx, |m, _, _| {
+        assert_eq!(m.screen, Screen::Calendar);
+        assert!(m.overlay.is_none());
+    });
+    // Escape keeps on editing, and it is asked again.
+    cx.simulate_keystrokes(app.window, "escape");
+    app.update(cx, |m, window, cx| {
+        assert!(m.calendar.as_ref().expect("calendar").read(cx).unsaved(cx));
+        m.close_window(window, cx);
+    });
+    assert!(cx.windows().contains(&app.window), "it closed unasked");
+    // Keep editing, Discard: the second button closes the window.
+    cx.simulate_keystrokes(app.window, "tab tab");
+    press(cx, &app, "enter");
+    assert!(!cx.windows().contains(&app.window), "still open");
+}
+
+#[gpui_kit::test]
+fn closing_without_changes_asks_nothing(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "accounts", |m| !m.accounts.is_empty());
+    app.update(cx, |m, window, cx| m.show_calendar(window, cx));
+    app.wait_cx(cx, "calendar", calendar_read);
+    app.update(cx, |m, window, cx| {
+        let calendar = m.calendar.clone().expect("calendar");
+        calendar.update(cx, |c, cx| c.new_event(c.chosen(), window, cx));
+        assert!(m.may_close(window, cx));
     });
 }

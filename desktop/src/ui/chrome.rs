@@ -93,7 +93,7 @@ impl Mail {
             )
     }
 
-    fn caption_buttons(&self, window: &mut Window) -> Option<Div> {
+    fn caption_buttons(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let t = self.theme;
         // Where the desktop draws its own decorations, a second set would be wrong. A layout
         // tried out on another system draws them anyway.
@@ -147,7 +147,7 @@ impl Mail {
                 )
                 .child(
                     make("win-close", "Close", close, WindowControlArea::Close)
-                        .on_click(|_, window, _| window.remove_window()),
+                        .on_click(cx.listener(|this, _, window, cx| this.close_window(window, cx))),
                 ),
         )
     }
@@ -179,8 +179,7 @@ impl Mail {
             } else {
                 20.
             }))
-            .children(self.caption_buttons(window));
-        let _ = cx;
+            .children(self.caption_buttons(window, cx));
         div()
             .h(px(TITLE_HEIGHT))
             .flex_none()
@@ -590,7 +589,7 @@ impl Mail {
         items
     }
 
-    fn traffic_lights(&self) -> Div {
+    fn traffic_lights(&self, cx: &mut Context<Self>) -> Div {
         let native = Layout::native() == Layout::Mac;
         let strip = div()
             .flex_none()
@@ -615,7 +614,7 @@ impl Mail {
             strip
                 .child(
                     light("light-close", "Close", 0xFF5F57)
-                        .on_click(|_, window, _| window.remove_window()),
+                        .on_click(cx.listener(|this, _, window, cx| this.close_window(window, cx))),
                 )
                 .child(
                     light("light-min", "Minimise", 0xFEBC2E)
@@ -643,7 +642,7 @@ impl Mail {
             .gap(px(10.))
             .overflow_hidden()
             .when(self.layout == Layout::Mac, |d| {
-                d.child(self.traffic_lights())
+                d.child(self.traffic_lights(cx))
             })
             .child(
                 pill(

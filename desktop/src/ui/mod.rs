@@ -422,6 +422,12 @@ impl Mail {
         })
         .detach();
 
+        let weak = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |this, cx| this.may_close(window, cx))
+                .unwrap_or(true)
+        });
+
         // Kept wherever the settings are.
         let rung = crate::reminders::Rung::load(
             config
@@ -1425,6 +1431,33 @@ impl Mail {
             calendar::CalendarScreenEvent::UpdatePassword(id) => {
                 self.update_password(*id, window, cx)
             }
+            calendar::CalendarScreenEvent::Leave => window.remove_window(),
+        }
+    }
+
+    /// Whether the window may go now. If an event has unsaved changes, shows them and asks;
+    /// giving them up then closes the window.
+    pub fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Without accounts the calendar is not on screen, so it could not ask.
+        let Some(calendar) = self
+            .calendar
+            .clone()
+            .filter(|calendar| !self.accounts.is_empty() && calendar.read(cx).unsaved(cx))
+        else {
+            return true;
+        };
+        self.overlay = None;
+        self.show_calendar(window, cx);
+        calendar.update(cx, |calendar, cx| calendar.leave(window, cx));
+        // Quit may have been chosen in an editor's window.
+        window.activate_window();
+        false
+    }
+
+    /// The window's own close button.
+    pub fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.may_close(window, cx) {
+            window.remove_window();
         }
     }
 

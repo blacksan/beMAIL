@@ -46,6 +46,13 @@ impl Mail {
         cx.notify();
     }
 
+    /// Whether the mail server is asked for recipients.
+    pub fn toggle_directory(&mut self, cx: &mut Context<Self>) {
+        self.settings.search_directory = !self.settings.search_directory;
+        self.save_settings(cx);
+        cx.notify();
+    }
+
     pub(super) fn settings_screen(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let s = self.settings.clone();
@@ -107,6 +114,23 @@ impl Mail {
                         cx.notify();
                     }))
                 }))),
+            )
+            .child(rule(&t))
+            .child(
+                self.setting(
+                    "line-search",
+                    "Suggest from the directory",
+                    "What you type in To, Cc and Bcc is looked up on the mail server you send from, if it is a Zimbra server",
+                )
+                .child(
+                    switch(
+                        &t,
+                        "search-directory",
+                        "Suggest from the directory",
+                        s.search_directory,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_directory(cx))),
+                ),
             )
             .child(rule(&t))
             .child(

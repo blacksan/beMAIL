@@ -896,6 +896,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sys-locale",
+ "unicode-normalization",
  "winresource",
  "wry",
  "x11rb",
