@@ -181,9 +181,6 @@ pub struct EventDetail {
     pub invitation: bool,
     /// Saving or deleting makes the server send mail to other people: ask first.
     pub notifies_others: bool,
-    /// For an invitation: other meetings not over yet with the same name and organiser.
-    /// Some systems send every repeat, or each part of a series, as an event of its own.
-    pub related: Vec<EventId>,
 }
 
 /// Something for the app to ring.

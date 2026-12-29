@@ -258,35 +258,6 @@ fn visible(c: &Connection, event: EventId) -> Result<Resource> {
         .ok_or(Error::NotFound)
 }
 
-/// Who organises a series and what it is called, to tell its scattered parts by.
-fn called(series: &Series<'_>) -> Option<(String, String)> {
-    let event = series.any();
-    let organiser = event::email_of(&event.prop("ORGANIZER")?.value).to_lowercase();
-    let title = event.text("SUMMARY").trim().to_lowercase();
-    (!organiser.is_empty() && !title.is_empty()).then_some((organiser, title))
-}
-
-fn related(c: &Connection, event: &Resource, series: &Series<'_>) -> Result<Vec<EventId>> {
-    let Some(name) = called(series) else {
-        return Ok(Vec::new());
-    };
-    let others = store::resources(
-        c,
-        "r.calendar=?1 AND r.id!=?2 AND r.pending!=3 AND r.last>=?3
-         AND instr(ifnull(r.mine, r.ics), 'ORGANIZER') > 0 ORDER BY r.first",
-        params![event.calendar, event.id, now()],
-    )?;
-    Ok(others
-        .iter()
-        .filter(|r| {
-            ical::parse(r.text())
-                .and_then(|tree| Series::of(&tree).and_then(|s| called(&s)))
-                .is_some_and(|n| n == name)
-        })
-        .map(|r| r.id)
-        .collect())
-}
-
 impl Engine {
     fn calendar(&self) -> &Calendar {
         &self.inner.calendar
@@ -552,13 +523,6 @@ impl Engine {
             deletable: place.writable,
             read_only_reason: read_only_reason.into(),
             invitation: people.invitation,
-            related: if people.invitation {
-                self.calendar()
-                    .db
-                    .read(|c| related(c, &resource, &series))?
-            } else {
-                Vec::new()
-            },
             // Zimbra mails the organiser a refusal, or the guests the change.
             notifies_others: place.writable && (people.invitation || people.others),
         })
@@ -682,17 +646,6 @@ impl Engine {
             Ok(())
         })?;
         self.calendar_edited();
-        Ok(())
-    }
-
-    /// Deletes several events whole. One that is gone already is no error.
-    pub fn delete_events(&self, events: &[EventId]) -> Result<()> {
-        for &event in events {
-            match self.delete_event(event, 0, EditScope::All) {
-                Ok(()) | Err(Error::NotFound) => {}
-                Err(e) => return Err(e),
-            }
-        }
         Ok(())
     }
 

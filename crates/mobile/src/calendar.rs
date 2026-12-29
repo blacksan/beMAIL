@@ -140,7 +140,6 @@ pub struct EventDetail {
     pub read_only_reason: String,
     pub invitation: bool,
     pub notifies_others: bool,
-    pub related: Vec<i64>,
 }
 
 #[uniffi::remote(Record)]
@@ -216,10 +215,6 @@ impl MailCore {
 
     pub fn delete_event(&self, event: i64, occurrence: i64, scope: EditScope) -> Result<()> {
         Ok(self.engine().delete_event(event, occurrence, scope)?)
-    }
-
-    pub fn delete_events(&self, events: Vec<i64>) -> Result<()> {
-        Ok(self.engine().delete_events(&events)?)
     }
 
     pub fn reminders(&self, from: i64, to: i64, zone: String) -> Result<Vec<Reminder>> {

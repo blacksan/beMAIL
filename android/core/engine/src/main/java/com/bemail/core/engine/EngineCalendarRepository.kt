@@ -46,8 +46,6 @@ class EngineCalendarRepository(private val engine: MailEngine) : CalendarReposit
     override suspend fun delete(eventId: Long, occurrence: Long, scope: EditScope) =
         engine.call { deleteEvent(eventId, occurrence, scope.toFfi()) }
 
-    override suspend fun deleteAll(eventIds: List<Long>) = engine.call { deleteEvents(eventIds) }
-
     override suspend fun reminders(from: Instant, to: Instant, zone: ZoneId): List<Reminder> =
         engine.call { reminders(from.epochSecond, to.epochSecond, zone.id) }.map { it.toModel() }
 

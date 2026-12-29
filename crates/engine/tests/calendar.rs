@@ -646,8 +646,6 @@ fn radicale_wrong_password_and_no_calendar() {
 struct Zimbra {
     /// name -> (text, etag)
     events: BTreeMap<String, (String, u32)>,
-    /// Deleted ones, which it still gives when several are asked for at once.
-    trash: BTreeMap<String, (String, u32)>,
     ctag: u32,
     /// `(method, path, had a password)`.
     requests: Vec<(String, String, bool)>,
@@ -662,12 +660,6 @@ impl Zimbra {
         self.ctag += 1;
         let tag = self.ctag;
         self.events.insert(name.into(), (text.into(), tag));
-    }
-
-    fn throw_away(&mut self, name: &str) {
-        self.ctag += 1;
-        let event = self.events.remove(name).unwrap();
-        self.trash.insert(name.into(), event);
     }
 }
 
@@ -771,7 +763,7 @@ impl Zimbra {
                     .filter_map(|p| p.split("</d:href>").next())
                     .map(|href| {
                         let name = href.rsplit('/').next().unwrap();
-                        match self.events.get(name).or_else(|| self.trash.get(name)) {
+                        match self.events.get(name) {
                             // An absolute href, encoded another way.
                             Some((text, tag)) => response(
                                 &format!(
@@ -819,7 +811,8 @@ impl Zimbra {
                     }
                     "DELETE" if have.is_none() => none,
                     "DELETE" => {
-                        self.throw_away(name);
+                        self.events.remove(name);
+                        self.ctag += 1;
                         (204, String::new(), String::new())
                     }
                     _ => (405, String::new(), String::new()),
@@ -955,76 +948,6 @@ fn a_zimbra_like_server() {
         .unwrap();
     s.synced();
     assert_eq!(state.lock().unwrap().events.len(), 1);
-}
-
-#[test]
-fn invitations_to_scattered_repeats() {
-    let Some(dovecot) = dovecot() else { return };
-    let state = Arc::new(Mutex::new(Zimbra::default()));
-    let from = |who: &str| format!("ORGANIZER:mailto:{who}@example.test");
-    let guest = "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alice@example.test";
-    {
-        let mut state = state.lock().unwrap();
-        let mut put = |uid: &str, title: &str, day: i64, more: &[&str]| {
-            let text = timed(uid, title, day, more);
-            state.put(&format!("{uid}.ics"), &text);
-        };
-        let carol = from("carol");
-        put("w1", "Weekly review", 7, &[&carol, guest]);
-        put("w2", "Weekly review", 14, &[&carol, guest]);
-        // The rest of the series, split off by the organiser's system.
-        put(
-            "w3",
-            "weekly review ",
-            21,
-            &[&carol, guest, "RRULE:FREQ=WEEKLY;COUNT=4"],
-        );
-        // Over, somebody else's, called otherwise, and the user's own.
-        put("old", "Weekly review", -30, &[&carol, guest]);
-        put("dave", "Weekly review", 8, &[&from("dave"), guest]);
-        put("other", "Budget", 9, &[&carol, guest]);
-        put("own", "Weekly review", 10, &[]);
-        put("elsewhere", "Deleted elsewhere", 11, &[]);
-    }
-    let s = setup(&dovecot, serve(state.clone()), &[]);
-    s.synced();
-    let find = |day: i64| {
-        let all = s
-            .engine
-            .occurrences(at(day, 0), at(day + 1, 0), "UTC")
-            .unwrap();
-        assert_eq!(all.len(), 1, "day {day}: {all:?}");
-        all[0].clone()
-    };
-    let detail = |day: i64| {
-        let o = find(day);
-        s.engine.event_detail(o.event, o.occurrence, "UTC").unwrap()
-    };
-    let first = detail(7);
-    assert!(first.invitation);
-    assert_eq!(first.related, [find(14).event, find(21).event]);
-    assert!(detail(10).related.is_empty());
-
-    let mut all = first.related;
-    all.push(first.row.event);
-    s.engine.delete_events(&all).unwrap();
-    // Gone already is as good.
-    s.engine.delete_events(&all).unwrap();
-    // And one is deleted in webmail: it lies in the server's trash, not here.
-    state.lock().unwrap().throw_away("elsewhere.ics");
-    for _ in 0..3 {
-        s.synced();
-        for day in [7, 14, 21, 28, 35, 42, 11] {
-            let left = s
-                .engine
-                .occurrences(at(day, 0), at(day + 1, 0), "UTC")
-                .unwrap();
-            assert!(left.is_empty(), "day {day}: {left:?}");
-        }
-    }
-    let left: Vec<_> = state.lock().unwrap().events.keys().cloned().collect();
-    assert_eq!(left, ["dave.ics", "old.ics", "other.ics", "own.ics"]);
-    assert!(s.engine.calendar_conflicts().unwrap().is_empty());
 }
 
 #[test]
