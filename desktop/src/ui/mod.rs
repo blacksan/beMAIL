@@ -2,6 +2,7 @@
 //! off the UI thread; a generation number drops answers that arrive too late.
 
 pub mod accounts;
+pub mod calendar;
 mod chrome;
 pub mod compose;
 #[cfg(all(test, target_os = "linux"))]
@@ -186,6 +187,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", Escape, menu),
         KeyBinding::new(key("mod-q"), Quit, None),
     ]);
+    calendar::bind_keys(cx);
     compose::bind_keys(cx);
     event::bind_keys(cx);
 }

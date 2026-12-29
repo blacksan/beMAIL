@@ -895,6 +895,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sys-locale",
  "winresource",
  "wry",
  "x11rb",
