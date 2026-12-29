@@ -254,8 +254,14 @@ impl Compose {
                 .items_center()
                 .gap(px(12.))
                 .rounded(px(14.))
-                .when(on, |d| d.bg(t.tonal))
-                .hover(|s| s.bg(t.tonal))
+                // Fainter under the pointer, so it is plain which one Enter takes.
+                .map(|d| {
+                    if on {
+                        d.bg(t.tonal)
+                    } else {
+                        d.hover(|s| s.bg(t.tonal.opacity(0.45)))
+                    }
+                })
                 .child(avatar(person, 36.))
                 .child(
                     div()
