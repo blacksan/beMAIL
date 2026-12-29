@@ -153,7 +153,8 @@ pub(crate) fn run(inner: &Inner) {
         calendar.signal.wake.store(false, Ordering::SeqCst);
         let (number, all) = calendar.signal.begin();
         let all = all || Instant::now() >= next;
-        let asked = calendar.asked.swap(false, Ordering::SeqCst);
+        // Only a full round looks again, so a round for edits must not use this up.
+        let asked = all && calendar.asked.swap(false, Ordering::SeqCst);
         let accounts = inner.store.all_settings().unwrap_or_default();
         for (id, _) in &accounts {
             if (all || calendar.waiting(*id)) && sync_account(inner, *id, asked).is_err() {
