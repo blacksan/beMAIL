@@ -261,6 +261,14 @@ class ScreenTest {
         compose.onNodeWithText("No calendar yet").assertIsDisplayed()
     }
 
+    /** The longest label of the bar, where there is least room for it. */
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-420dpi")
+    fun calendarNarrowWithLargeText() {
+        show(InboxKey, CalendarKey, dark = false, fontScale = 1.3f)
+        picture("calendar_360_font130")
+    }
+
     /** Someone to suggest: the sample mail has nobody whose address begins like these. */
     private fun withBrians() = env { sample ->
         val people = listOf(
