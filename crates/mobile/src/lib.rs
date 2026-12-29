@@ -4,6 +4,7 @@
 //! Records that the engine already defines are declared here as UniFFI "remote" types, so
 //! the compiler checks that they stay the same as the engine's.
 
+mod calendar;
 mod html;
 
 use std::path::PathBuf;
@@ -336,6 +337,8 @@ pub enum MailEvent {
         account: i64,
     },
     DraftsChanged,
+    /// Calendars, events, their states or conflicts changed.
+    CalendarChanged,
     Sent {
         account: i64,
         subject: String,
@@ -476,6 +479,7 @@ impl MailCore {
                         let event = match event {
                             Event::AccountsChanged => MailEvent::AccountsChanged,
                             Event::DraftsChanged => MailEvent::DraftsChanged,
+                            Event::CalendarChanged => MailEvent::CalendarChanged,
                             Event::MailChanged { account, new } => {
                                 lock(&pumped).arrivals.extend(
                                     new.into_iter().map(|message| Arrival { account, message }),

@@ -3,6 +3,7 @@ package com.bemail.app
 import androidx.navigation3.runtime.NavKey
 import com.bemail.core.model.AccountKind
 import com.bemail.core.model.ComposeMode
+import com.bemail.core.model.EditScope
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -61,3 +62,19 @@ data object ScanKey : NavKey
 /** What a scanned code holds. */
 @Serializable
 data class ImportKey(val code: String) : NavKey
+
+@Serializable
+data class EventKey(val eventId: Long, val occurrence: Long) : NavKey
+
+/** The event editor: a new event on [day] when [eventId] is null. */
+@Serializable
+data class EditEventKey(
+    val eventId: Long? = null,
+    val occurrence: Long = 0,
+    val scope: EditScope = EditScope.ALL,
+    val day: String? = null,
+) : NavKey
+
+/** Which calendars there are and are shown. */
+@Serializable
+data object CalendarsKey : NavKey

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
@@ -48,14 +49,19 @@ class MailEngine(
     private var core: MailCoreInterface? = null
 
     private val revisions = MutableStateFlow(0L)
+    private val calendarRevisions = MutableStateFlow(0L)
     private val _events = MutableSharedFlow<MailEvent>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val events: SharedFlow<MailEvent> = _events.asSharedFlow()
 
     /** Called by the engine, on its own thread. */
     override fun onEvent(event: MailEvent) {
         revisions.update { it + 1 }
+        if (event is MailEvent.CalendarChanged || event is MailEvent.AccountsChanged) calendarRevisions.update { it + 1 }
         _events.tryEmit(event)
     }
+
+    /** At once, then whenever calendars may have changed. Never misses the last change. */
+    fun calendarChanges(): Flow<Unit> = calendarRevisions.map { }
 
     private fun core(): MailCoreInterface = synchronized(lock) { core ?: open(this).also { core = it } }
 

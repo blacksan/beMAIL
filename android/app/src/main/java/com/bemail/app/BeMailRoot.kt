@@ -26,7 +26,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,8 +34,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
@@ -68,6 +70,14 @@ import com.bemail.feature.accounts.AddAccountScreen
 import com.bemail.feature.accounts.AddProviderScreen
 import com.bemail.feature.accounts.SignInScreen
 import com.bemail.feature.calendar.CalendarScreen
+import com.bemail.feature.calendar.CalendarViewModel
+import com.bemail.feature.calendar.CalendarsScreen
+import com.bemail.feature.calendar.CalendarsViewModel
+import com.bemail.feature.calendar.EditArgs
+import com.bemail.feature.calendar.EditScreen
+import com.bemail.feature.calendar.EditViewModel
+import com.bemail.feature.calendar.EventScreen
+import com.bemail.feature.calendar.EventViewModel
 import com.bemail.feature.compose.ComposeArgs
 import com.bemail.feature.compose.ComposeScreen
 import com.bemail.feature.compose.ComposeViewModel
@@ -86,6 +96,7 @@ import com.bemail.feature.transfer.ImportViewModel
 import com.bemail.feature.transfer.ScanScreen
 import com.bemail.feature.transfer.ShareScreen
 import com.bemail.feature.transfer.ShareViewModel
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
@@ -146,23 +157,30 @@ private fun Pages(
     val backStack = rememberNavBackStack(*initial.toTypedArray())
     val update by env.updates.state.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
-    /** The tab the bar's selection moves from. */
-    var previousTab by rememberSaveable { mutableIntStateOf(tabOf(initial)) }
+    /**
+     * Whether the last move was from tab to tab. The bar then stays where it is and only its selection moves; for any
+     * other page it belongs to the tab's page, to be covered and uncovered with it.
+     */
+    var betweenTabs by remember { mutableStateOf(false) }
 
     fun push(key: NavKey) {
-        if (backStack.lastOrNull() != key) backStack.add(key)
+        if (backStack.lastOrNull() == key) return
+        betweenTabs = false
+        backStack.add(key)
     }
 
     fun back() {
         if (backStack.lastOrNull() is ImportKey) onImporting(null)
-        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        if (backStack.size < 2) return
+        betweenTabs = backStack.takeLast(2).all { it in tabKeys }
+        backStack.removeAt(backStack.lastIndex)
     }
 
     fun selectTab(index: Int) {
         val key = tabKeys[index]
         if (backStack.lastOrNull() == key) return
         onImporting(null)
-        previousTab = tabOf(backStack)
+        betweenTabs = backStack.lastOrNull() in tabKeys
         backStack.add(InboxKey)
         while (backStack.size > 1) backStack.removeAt(0)
         if (key != InboxKey) backStack.add(key)
@@ -194,19 +212,15 @@ private fun Pages(
         val rail = maxWidth >= RailWidth && !welcome
         val twoPane = maxWidth >= TwoPaneWidth && !welcome
 
-        // Part of the tab's page, so that it moves with the page.
+        val steadyBar = !rail && betweenTabs && backStack.lastOrNull() in tabKeys
+
         val withBar: @Composable (Int, @Composable () -> Unit) -> Unit = { index, content ->
             if (rail) {
                 content()
             } else {
-                var selected by remember { mutableIntStateOf(previousTab) }
-                LaunchedEffect(index) {
-                    selected = index
-                    previousTab = index
-                }
                 Box(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(LocalBottomBarSpace provides FloatingNavBarSpace, content = content)
-                    FloatingNavBar(tabItems, selected, ::selectTab, Modifier.align(Alignment.BottomCenter))
+                    if (!steadyBar) FloatingNavBar(tabItems, index, ::selectTab, Modifier.align(Alignment.BottomCenter))
                 }
             }
         }
@@ -214,6 +228,16 @@ private fun Pages(
         Row(Modifier.fillMaxSize()) {
             if (rail) SideRail(tabItems, tabOf(backStack), ::selectTab)
             Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                    if (!rail && !welcome) {
+                        // Always there, so that its selection has somewhere to move from; behind the pages when it is theirs.
+                        FloatingNavBar(
+                            tabItems,
+                            tabOf(backStack),
+                            { if (steadyBar) selectTab(it) },
+                            Modifier.align(Alignment.BottomCenter).zIndex(if (steadyBar) 1f else -1f)
+                                .then(if (steadyBar) Modifier else Modifier.clearAndSetSemantics {}),
+                        )
+                    }
                     NavDisplay(
                         backStack = backStack,
                         modifier = Modifier.fillMaxSize().clipToBounds().background(Color.Black),
@@ -291,7 +315,49 @@ private fun Pages(
                                 )
                             }
                             entry<CalendarKey> {
-                                withBar(3) { CalendarScreen() }
+                                withBar(3) {
+                                    CalendarScreen(
+                                        viewModel = viewModel(key = "calendar") {
+                                            CalendarViewModel(env.calendar, env.mail, env.clock, env.zone, env.messenger)
+                                        },
+                                        onOpenEvent = { event, occurrence -> push(EventKey(event, occurrence)) },
+                                        onNewEvent = { push(EditEventKey(day = it.toString())) },
+                                        onCalendars = { push(CalendarsKey) },
+                                        onUpdatePassword = { push(AddAccountKey(AccountKind.IMAP, accountId = it)) },
+                                    )
+                                }
+                            }
+                            entry<EventKey> { key ->
+                                EventScreen(
+                                    viewModel = viewModel(key = "event-${key.eventId}-${key.occurrence}") {
+                                        EventViewModel(
+                                            key.eventId, key.occurrence, env.calendar, env.mail, env.clock, env.zone,
+                                            env.messenger,
+                                        )
+                                    },
+                                    onBack = ::back,
+                                    onEdit = { push(EditEventKey(key.eventId, key.occurrence, it)) },
+                                )
+                            }
+                            entry<EditEventKey> { key ->
+                                val args = EditArgs(key.eventId, key.occurrence, key.scope, key.day?.let(LocalDate::parse))
+                                EditScreen(
+                                    viewModel = viewModel(key = "edit-$key") {
+                                        EditViewModel(
+                                            createSavedStateHandle(), args, env.calendar, env.mail, env.messenger,
+                                            env.clock, env.zone,
+                                        )
+                                    },
+                                    isNew = key.eventId == null,
+                                    onClose = ::back,
+                                )
+                            }
+                            entry<CalendarsKey> {
+                                CalendarsScreen(
+                                    viewModel = calendarsViewModel(env),
+                                    onBack = ::back,
+                                    onUpdatePassword = { push(AddAccountKey(AccountKind.IMAP, accountId = it)) },
+                                )
                             }
                             entry<AddProviderKey> {
                                 AddProviderScreen(::back, { push(SignInKey(it)) }, { push(AddAccountKey(it)) }, { push(ScanKey) })
@@ -318,12 +384,15 @@ private fun Pages(
                             }
                             entry<MoreKey> {
                                 withBar(4) {
+                                    val calendars by calendarsViewModel(env).state.collectAsStateWithLifecycle()
                                     MoreScreen(
                                         viewModel = viewModel(key = "settings") { SettingsViewModel(env.settings) },
                                         version = BuildConfig.VERSION_NAME,
                                         onNotifications = onNotificationSettings,
                                         updateStatus = updateStatus(update),
                                         onUpdate = env.updates::advance,
+                                        calendarSummary = calendars.summary,
+                                        onCalendars = { push(CalendarsKey) },
                                         accounts = {
                                             AccountsSection(
                                                 viewModel = viewModel(key = "accounts") {
@@ -373,6 +442,11 @@ private fun Pages(
 /** The account of a scanned code that [key] stands for. */
 private fun scanned(key: AddAccountKey): AccountSetup? =
     (key.code?.let(TransferCode::decode) as? TransferCode.Result.Read)?.transfer?.accounts?.getOrNull(key.position)
+
+@Composable
+private fun calendarsViewModel(env: AppEnv): CalendarsViewModel = viewModel(key = "calendars") {
+    CalendarsViewModel(env.calendar, env.mail, env.clock, env.zone, env.messenger, env.scope)
+}
 
 @Composable
 private fun listViewModel(env: AppEnv, query: MailboxQuery): MailListViewModel =

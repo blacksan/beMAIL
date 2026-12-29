@@ -71,6 +71,9 @@ fun MoreScreen(
     /** What there is to say about a newer version. */
     updateStatus: String,
     onUpdate: () -> Unit,
+    /** How the calendars are doing, such as "2 shown · up to date". */
+    calendarSummary: String,
+    onCalendars: () -> Unit,
     /** The first section, which belongs to another feature. */
     accounts: @Composable () -> Unit,
 ) {
@@ -89,6 +92,17 @@ fun MoreScreen(
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().testTag("moreList"), state = listState, contentPadding = padding) {
             item(key = "accounts") { accounts() }
+            item(key = "calendar") {
+                SectionLabel("Calendar")
+                AppCard(Modifier.padding(horizontal = 16.dp)) {
+                    CardRow(
+                        title = "Calendars",
+                        subtitle = calendarSummary,
+                        onClick = onCalendars,
+                        leading = { TintedIcon(BeIcons.Calendar, scheme.primary) },
+                    )
+                }
+            }
             item(key = "appearance") {
                 SectionLabel("Appearance")
                 AppCard(Modifier.padding(horizontal = 16.dp)) {

@@ -20,6 +20,23 @@ To try a real account: `BEMAIL_PASSWORD=... cargo run --example cli -- you@examp
 - **Offline:** changes show at once, are queued on disk and replayed in order.
 - **Store:** SQLite (WAL) with full-text search; each raw message in its own file.
 
+## Calendar
+
+CalDAV, on its own thread, with its own `calendar.db` ([`src/calendar/api.rs`](src/calendar/api.rs)). For an IMAP
+account it looks on the incoming host, port 443, with the account's own user name and password: first
+`/.well-known/caldav`, then `/dav/<address>/`, then `/`. No calendar there is a quiet `NotFound`. The password goes
+only over https, to that host or its domain, and only once the server asks. A manual `https` address and an off
+switch exist per account.
+
+- Events from a year back to two years ahead are kept and shown offline; edits made offline are sent later.
+- An edit rewrites only what was edited. A change that meets a newer one on the server is not forced over it: it is
+  kept as a `CalendarConflict`.
+- Events organised by someone else are read-only. They can be deleted as a whole, on which Zimbra (by its source
+  code) sends the organiser a decline; `notifies_others` tells the app to ask first.
+- Not there: inviting people, answering invitations, moving an event between calendars, "this and following"
+  (read as that one occurrence), tasks. Rules finer than a day show their first occurrence only.
+- Tested against Radicale and a small server imitating Zimbra. **No real Zimbra server was tried.**
+
 ## Apps in the background
 
 `EngineOptions::watch` / `Engine::set_watching(false)` close connections once nothing is left to do, and
@@ -51,11 +68,12 @@ To try a real account: `BEMAIL_PASSWORD=... cargo run --example cli -- you@examp
 
 ## Threads
 
-Plain blocking threads: one per account and one for the outbox. There are only a handful of connections, the
+Plain blocking threads: one per account, one for the outbox and one for the calendars. There are only a handful of connections, the
 interface is blocking anyway, and it keeps an async runtime out of the Android library.
 
 ## Tests
 
 `cargo test`. Tests that need a server skip themselves unless Dovecot 2.3 is installed
 (`apt install dovecot-imapd dovecot-pop3d` on Ubuntu 24.04); CI sets `BEMAIL_REQUIRE_DOVECOT=1` so they cannot be skipped there.
+The calendar's server tests also want Radicale (`pip install radicale`; `BEMAIL_REQUIRE_RADICALE=1` in CI).
 Timings at 100,000 messages: `cargo test --release --lib at_100k -- --nocapture`.

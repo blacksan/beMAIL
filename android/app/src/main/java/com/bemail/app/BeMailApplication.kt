@@ -1,14 +1,20 @@
 package com.bemail.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.bemail.app.update.UpdateState
 import com.bemail.core.engine.ffi.MailEvent
 import com.bemail.core.model.MailFailure
+import java.time.ZoneId
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -59,10 +65,24 @@ class BeMailApplication : Application() {
                     is MailEvent.AccountsChanged -> withEngine {
                         Notifier(this@BeMailApplication).channels(container.real.mail.observeAccounts().first())
                     }
+                    // What was added, moved or removed may ring at another time now.
+                    is MailEvent.CalendarChanged -> scope.launch { container.reminders.sync() }
                     else -> Unit
                 }
             }
         }
+
+        ContextCompat.registerReceiver(
+            this,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    container.zone.value = ZoneId.systemDefault()
+                }
+            },
+            IntentFilter(Intent.ACTION_TIMEZONE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        scope.launch { container.reminders.sync() }
 
         // Tidy up what earlier runs left behind.
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { openedAttachments(this@BeMailApplication).deleteRecursively() }
@@ -76,6 +96,7 @@ class BeMailApplication : Application() {
     private fun foreground(on: Boolean) {
         container.foreground = on
         if (on) {
+            container.zone.value = ZoneId.systemDefault()
             Work.cancelUpdate(this)
             container.updater.opened()
         } else if (container.updater.state.value is UpdateState.Ready) {

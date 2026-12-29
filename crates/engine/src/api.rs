@@ -285,6 +285,8 @@ pub enum Event {
         new: Vec<MessageId>,
     },
     DraftsChanged,
+    /// Calendars, events, their states or conflicts changed.
+    CalendarChanged,
     Sent {
         account: AccountId,
         subject: String,

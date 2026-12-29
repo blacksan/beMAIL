@@ -3,11 +3,13 @@ package com.bemail.app
 import android.content.Context
 import androidx.navigation3.runtime.NavKey
 import com.bemail.app.update.Updater
+import com.bemail.core.data.CalendarRepository
 import com.bemail.core.data.MailRepository
 import com.bemail.core.datastore.DataStoreDraftRepository
 import com.bemail.core.datastore.DataStoreSettingsRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.engine.EngineAccountManager
+import com.bemail.core.engine.EngineCalendarRepository
 import com.bemail.core.engine.EngineDraftRepository
 import com.bemail.core.engine.EngineMailRepository
 import com.bemail.core.engine.FileStaging
@@ -20,10 +22,12 @@ import com.bemail.feature.message.HtmlRenderer
 import com.bemail.feature.message.RenderedMail
 import java.io.File
 import java.time.Clock
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 
 /** Manual dependency injection: a handful of singletons. */
@@ -51,6 +55,13 @@ class AppContainer(context: Context) {
         MailCore.open(mailDir.path, KeystoreSecrets(File(app.noBackupFilesDir, "secrets")), listener, foreground)
     }
 
+    /** The phone's time zone; moved on by the application when it changes. */
+    val zone = MutableStateFlow(ZoneId.systemDefault())
+
+    val calendar: CalendarRepository = EngineCalendarRepository(engine)
+
+    val reminders by lazy { Reminders(app, calendar, clock) { ZoneId.systemDefault() } }
+
     val engineDrafts by lazy { EngineDraftRepository(engine, DataStoreDraftRepository(app)) }
 
     val updater by lazy { Updater(app, scope, BuildConfig.VERSION_NAME) { settings.settings.first().autoUpdate } }
@@ -72,6 +83,8 @@ class AppContainer(context: Context) {
                 RenderedMail(rendered.document, rendered.blockedRemote)
             },
             updates = updater,
+            calendar = calendar,
+            zone = zone,
         )
     }
 }

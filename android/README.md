@@ -12,6 +12,11 @@ with an app password. Browser sign-in (Gmail, Outlook) is not built; the screens
 - Writing: new, reply, reply all, forward, attachments, formatting, drafts, send with undo, outbox; a message that may
   or may not have left is marked and never sent again without asking
 - HTML mail sanitised in Rust and shown with JavaScript off; remote pictures on request
+- Calendar (CalDAV, made for Zimbra) on the mail server: month and week grid with an agenda, events with repeats,
+  reminders and invited people, adding, editing and deleting (also offline, with conflicts shown), several calendars
+  with a colour each. Reminders use inexact alarms: usually within a minute, later (some minutes) while the phone is
+  idle or saving battery, and none after the app was force-stopped until it is opened again. Accepting invitations and
+  moving an event to another calendar are not built.
 - Setting up another device with a QR code, without passwords (format: `core/model/TransferCode.kt`)
 - Updating itself from the GitHub releases (`app/.../update`); test builds, with a dash in the version, do not
 - Opening and saving attachments; `mailto:` links and sharing into the app
@@ -42,7 +47,7 @@ Screenshots land in `app/build/screenshots`. `tools/gen_icons.py` regenerates th
 - JVM tests of the mapping, paging, drafts and view models, and screenshot tests of the screens
 - `tools/smoke.py`: the release APK starts on an emulator and opens the account form
 - `tools/e2e.py`: the `e2e` build (the release build that can also be told to run its background check) on an emulator,
-  against Dovecot (IMAP, POP3) and an SMTP server on the CI runner, ending with a search of the device log and the
+  against Dovecot (IMAP, POP3), an SMTP server and Radicale (CalDAV, on port 443) on the CI runner, ending with a search of the device log and the
   app's files for the test passwords
 
 ## Release
@@ -64,4 +69,4 @@ Make a keystore once, and keep it and its password safe (updates must be signed 
 - `app`: activity, navigation (Navigation 3), wiring, background work, notifications
 - `core/model`, `core/data` (repository interfaces), `core/testing` (sample mail for tests), `core/engine` (the Rust engine),
   `core/datastore`, `core/designsystem`, `core/ui`
-- `feature/inbox`, `message`, `compose`, `calendar` (not built yet), `accounts`, `settings`, `transfer` (the QR code)
+- `feature/inbox`, `message`, `compose`, `calendar`, `accounts`, `settings`, `transfer` (the QR code)

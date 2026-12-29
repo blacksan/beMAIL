@@ -6,12 +6,16 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,6 +36,7 @@ import com.bemail.core.data.MailRepository
 import com.bemail.core.testing.SampleMailRepository
 import com.bemail.core.testing.InMemoryDraftRepository
 import com.bemail.core.testing.InMemorySettingsRepository
+import com.bemail.core.testing.SampleCalendarRepository
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.AccountKind
@@ -53,6 +58,7 @@ import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +108,8 @@ class ScreenTest {
             attachments = null,
             renderer = { html, _ -> RenderedMail(html, false) },
             updates = updates,
+            calendar = SampleCalendarRepository(LocalDate.of(2026, 3, 9), ZoneOffset.UTC),
+            zone = MutableStateFlow(ZoneOffset.UTC),
         )
     }
 
@@ -230,16 +238,30 @@ class ScreenTest {
         show(InboxKey)
         compose.onNodeWithContentDescription("Calendar").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("No calendar yet").assertIsDisplayed()
-        picture("calendar_dark")
+        compose.onNodeWithText("March 2026").assertIsDisplayed()
     }
 
-    /** The longest label of the bar, where there is least room for it. */
+    /** Between tabs one bar stays in place; to other pages each tab has its own. There must be one to press at every step. */
     @Test
-    @Config(qualifiers = "w360dp-h780dp-420dpi")
-    fun calendarNarrowWithLargeText() {
-        show(InboxKey, CalendarKey, dark = false, fontScale = 1.3f)
-        picture("calendar_360_font130")
+    fun oneBarBetweenTabsAndPages() {
+        show(InboxKey)
+        val aTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        fun tab(name: String) {
+            compose.onNode(aTab and hasContentDescription(name)).performClick()
+            compose.waitForIdle()
+        }
+        tab("Starred")
+        tab("Calendar")
+        compose.onNodeWithText("March 2026").assertIsDisplayed()
+        tab("Inbox")
+        compose.onNodeWithText("All inboxes").assertIsDisplayed()
+        compose.onNodeWithText("Budget review moved to Thursday").performClick()
+        compose.waitForIdle()
+        compose.onNode(aTab).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        tab("Calendar")
+        compose.onNodeWithText("March 2026").assertIsDisplayed()
     }
 
     /** Someone to suggest: the sample mail has nobody whose address begins like these. */
@@ -417,7 +439,7 @@ class ScreenTest {
     }
 }
 
-private class FakeUpdates : Updates {
+internal class FakeUpdates : Updates {
     override val state = MutableStateFlow<UpdateState>(UpdateState.None())
     var advanced = 0
     override fun advance() {
@@ -425,7 +447,7 @@ private class FakeUpdates : Updates {
     }
 }
 
-private object NoFiles : AttachmentStaging {
+internal object NoFiles : AttachmentStaging {
     override suspend fun stage(uri: String): DraftAttachment = DraftAttachment(uri, 0, uri)
     override fun newFile(name: String) = File(name)
     override suspend fun clean(keep: Set<String>) {}
@@ -439,7 +461,7 @@ private fun sample(id: String) = AccountSetup(
     name = "Account $id",
 )
 
-private object NoAccounts : AccountManager {
+internal object NoAccounts : AccountManager {
     override suspend fun discover(email: String): AccountSetup? = null
     override suspend fun add(setup: AccountSetup, password: ByteArray, progress: (AddStage) -> Unit) = "1"
     override suspend fun setup(id: String): AccountSetup? = sample(id)

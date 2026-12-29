@@ -4,6 +4,12 @@
 connection. There is no beMAIL server. When you add an account, beMAIL may ask your address's own domain for its
 server settings (autoconfig); no third party is asked.
 
+**Your calendar.** beMAIL looks for a calendar (CalDAV) on your own mail server, or at the address you give it, and
+signs in with the same name and password as for the mail, over an encrypted connection only. Events go only between your
+phone and that server. A copy is kept on the phone, so that it can be read offline and remind you. When you save or
+delete an event with other people invited, your server may email them; beMAIL says so first. Turn the calendar off per
+account under More, "Calendars".
+
 **Address suggestions.** While you type a recipient, beMAIL suggests people from the mail already on the phone,
 leaving out Spam and Trash. Nothing is sent anywhere to do this, and the phone's address book is not read.
 
@@ -34,5 +40,6 @@ the phone and is not saved or sent.
 Neither changes the mail on your server.
 
 **Permissions.** Network access for mail; the camera (asked, and optional) only to scan another device's code; installing
-packages (asked, and optional) only for beMAIL's own updates; notifications (asked, and optional) for new mail; keep-awake and
-start-after-restart, which Android's job scheduler needs to run the background check.
+packages (asked, and optional) only for beMAIL's own updates; notifications (asked, and optional) for new mail and calendar
+reminders; keep-awake and start-after-restart, which the background check and setting the reminders again after a restart
+need. beMAIL does not ask to set exact alarms, and does not read the phone's own calendar.

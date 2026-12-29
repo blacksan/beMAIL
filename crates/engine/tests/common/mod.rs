@@ -73,7 +73,7 @@ impl Drop for TempDir {
     }
 }
 
-fn free_port() -> u16 {
+pub fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -472,7 +472,7 @@ pub fn mail(subject: &str, body: &str) -> String {
 
 // ---- test servers with staged failures ----
 
-fn tls_config() -> Arc<rustls::ServerConfig> {
+pub fn tls_config() -> Arc<rustls::ServerConfig> {
     let cert = CertificateDer::from_pem_slice(pki().cert_pem.as_bytes()).unwrap();
     let key = PrivateKeyDer::from_pem_slice(pki().key_pem.as_bytes()).unwrap();
     #[allow(deprecated)]
@@ -520,7 +520,7 @@ impl Peer {
     }
 }
 
-fn listen(handle: impl Fn(TcpStream) + Send + Sync + 'static) -> u16 {
+pub fn listen(handle: impl Fn(TcpStream) + Send + Sync + 'static) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = Arc::new(handle);

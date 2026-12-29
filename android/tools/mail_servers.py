@@ -1,11 +1,12 @@
 """Real mail servers for the emulator test: Dovecot (IMAP and POP3), a small SMTP server that keeps what it is sent,
-and a server with a certificate nobody trusts. All listen on this computer, which an emulator reaches at 10.0.2.2.
+a server with a certificate nobody trusts, and Radicale for the calendar. All listen on this computer, which an emulator reaches at 10.0.2.2.
 
   python3 mail_servers.py certs DIR   makes the throwaway certificate authority and the server certificate
 """
 import base64
 import getpass
 import hashlib
+import http.client
 import http.server
 import json
 import grp
@@ -20,6 +21,8 @@ import threading
 import time
 
 IMAPS, POP3S, SMTPS, UNTRUSTED, FLAKY, UPDATES = 10993, 10995, 10465, 11993, 12995, 10443
+# Where the app looks by itself. Binding it without root needs net.ipv4.ip_unprivileged_port_start set to 443 or less.
+CALDAV = int(os.environ.get("CALDAV_PORT", "443"))
 
 
 def openssl(*args):
@@ -147,6 +150,96 @@ service pop3-login {{
                 except FileNotFoundError:
                     pass  # renamed while we looked
         return found
+
+    def stop(self):
+        self.process.terminate()
+        self.process.wait(timeout=30)
+
+
+class Radicale:
+    """The calendar server, on the mail host's own https port so that the app has to find it."""
+
+    def __init__(self, directory, certs, users, port=CALDAV):
+        """users: address -> password. Needs the radicale package in the Python named by RADICALE_PYTHON."""
+        self.dir = pathlib.Path(directory).resolve()
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.certs = pathlib.Path(certs).resolve()
+        self.users, self.port = users, port
+        (self.dir / "users").write_text("".join(f"{u}:{p}\n" for u, p in users.items()))
+        (self.dir / "config").write_text(f"""[server]
+hosts = 127.0.0.1:{port}
+ssl = True
+certificate = {self.certs}/cert.pem
+key = {self.certs}/key.pem
+
+[auth]
+type = htpasswd
+htpasswd_filename = {self.dir}/users
+htpasswd_encryption = plain
+delay = 0
+
+[rights]
+type = owner_only
+
+[storage]
+filesystem_folder = {self.dir}/storage
+
+[logging]
+level = warning
+""")
+        python = os.environ.get("RADICALE_PYTHON", sys.executable)
+        self.log = self.dir / "radicale.log"
+        with self.log.open("w") as log:
+            self.process = subprocess.Popen([python, "-m", "radicale", "--config", str(self.dir / "config")],
+                                            stdout=log, stderr=log)
+        wait_for_port(port)
+
+    def request(self, user, method, path, body=None, headers=None):
+        context = ssl.create_default_context(cafile=str(self.certs / "ca.pem"))
+        connection = http.client.HTTPSConnection("127.0.0.1", self.port, context=context, timeout=30)
+        token = base64.b64encode(f"{user}:{self.users[user]}".encode()).decode()
+        connection.request(method, path, body, {"Authorization": f"Basic {token}", **(headers or {})})
+        response = connection.getresponse()
+        text = response.read().decode(errors="replace")
+        connection.close()
+        return response.status, text
+
+    def make_calendar(self, user, name="Calendar"):
+        body = ('<?xml version="1.0"?><c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
+                f"<d:set><d:prop><d:displayname>{name}</d:displayname></d:prop></d:set></c:mkcalendar>")
+        # The user's own folder is made on the first request.
+        self.request(user, "PROPFIND", f"/{user}/", headers={"Depth": "0"})
+        status, text = self.request(user, "MKCALENDAR", f"/{user}/{name}/", body)
+        assert status == 201, f"no calendar: {status} {text[:200]}"
+
+    def add_event(self, user, uid, title, start, minutes=60, reminder=None, calendar="Calendar"):
+        """start: seconds since 1970. reminder: minutes before."""
+        def stamp(at):
+            return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(at))
+
+        lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//beMAIL//test//EN", "BEGIN:VEVENT", f"UID:{uid}",
+                 f"DTSTAMP:{stamp(time.time())}", f"DTSTART:{stamp(start)}", f"DTEND:{stamp(start + 60 * minutes)}",
+                 f"SUMMARY:{title}"]
+        if reminder is not None:
+            lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{title}", f"TRIGGER:-PT{reminder}M", "END:VALARM"]
+        lines += ["END:VEVENT", "END:VCALENDAR", ""]
+        status, text = self.request(user, "PUT", f"/{user}/{calendar}/{uid}.ics", "\r\n".join(lines),
+                                    {"Content-Type": "text/calendar; charset=utf-8"})
+        assert status in (201, 204), f"the event was not stored: {status} {text[:200]}"
+
+    def events(self, user, calendar="Calendar"):
+        """The text of every event in the calendar."""
+        folder = self.dir / "storage" / "collection-root" / user / calendar
+        found = []
+        for path in folder.glob("*.ics"):
+            try:
+                found.append(path.read_text(errors="replace"))
+            except FileNotFoundError:
+                pass  # deleted while we looked
+        return found
+
+    def has(self, user, text):
+        return any(text in event for event in self.events(user))
 
     def stop(self):
         self.process.terminate()
@@ -326,11 +419,13 @@ class Servers:
 
         self.flaky = Server(FLAKY, Flaky, None)
         self.flaky.lock, self.flaky.count = threading.Lock(), 0
+        self.radicale = Radicale(d / "radicale", certs, users)
 
     def stop(self):
         self.smtp.shutdown()
         self.flaky.shutdown()
         self.untrusted.shutdown()
+        self.radicale.stop()
         self.dovecot.stop()
 
 

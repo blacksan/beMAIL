@@ -13,13 +13,22 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.bemail.core.model.Account
 import com.bemail.core.model.MessageSummary
+import com.bemail.core.model.Reminder
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 const val ACTION_OPEN_MESSAGE = "com.bemail.app.OPEN_MESSAGE"
 const val EXTRA_MESSAGE_ID = "message"
+const val ACTION_OPEN_EVENT = "com.bemail.app.OPEN_EVENT"
+const val EXTRA_EVENT_ID = "event"
+const val EXTRA_OCCURRENCE = "occurrence"
 
 private const val CHANNEL_PREFIX = "account-"
 private const val PROBLEMS = "problems"
 private const val UPDATES = "updates"
+private const val CALENDAR = "calendar"
 
 /** New mail notifications, in one category for each account. */
 class Notifier(private val context: Context) {
@@ -67,6 +76,41 @@ class Notifier(private val context: Context) {
             .setAutoCancel(true)
             .build()
         manager.notify(account.id, message.id.hashCode(), notification)
+    }
+
+    /** Rings for an event; false if the phone does not let beMAIL show notifications. */
+    @SuppressLint("MissingPermission")
+    fun reminder(reminder: Reminder, now: Instant, zone: ZoneId): Boolean {
+        if (!allowed()) return false
+        manager.createNotificationChannel(NotificationChannel(CALENDAR, "Calendar reminders", NotificationManager.IMPORTANCE_HIGH))
+        val tag = "${reminder.eventId}:${reminder.occurrence}"
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setAction(ACTION_OPEN_EVENT)
+            .putExtra(EXTRA_EVENT_ID, reminder.eventId)
+            .putExtra(EXTRA_OCCURRENCE, reminder.occurrence)
+        val open = PendingIntent.getActivity(
+            context, tag.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val start = reminder.start.atZone(zone)
+        val today = now.atZone(zone).toLocalDate()
+        val day = when (start.toLocalDate()) {
+            today -> "Today"
+            today.plusDays(1) -> "Tomorrow"
+            else -> DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()).format(start)
+        }
+        val time = if (reminder.allDay) "$day, all day" else "$day ${DateTimeFormatter.ofPattern("HH:mm").format(start)}"
+        val notification = NotificationCompat.Builder(context, CALENDAR)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(reminder.title.ifBlank { "(no title)" })
+            .setContentText(listOf(time, reminder.location).filter { it.isNotBlank() }.joinToString(" · "))
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(tag, CALENDAR.hashCode(), notification)
+        return true
     }
 
     @SuppressLint("MissingPermission")
