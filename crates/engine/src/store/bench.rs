@@ -71,6 +71,14 @@ fn list_and_search_at_100k() {
                                 email: format!("s{}@x.test", i % 500),
                             },
                             date: Some(1_600_000_000 + i64::from(i) * 60),
+                            to: vec![Address {
+                                name: format!("Reader {}", i % 5000),
+                                email: format!("reader{}@x.test", i % 5000),
+                            }],
+                            cc: vec![Address {
+                                name: format!("Brian Number {}", i % 20_000),
+                                email: format!("b{}@x.test", i % 20_000),
+                            }],
                             ..Parsed::default()
                         },
                         has_attachments: false,
@@ -110,6 +118,37 @@ fn list_and_search_at_100k() {
         store.list(&query("fib", false, Scope::AllInboxes)).unwrap()
     });
     assert!(common.len() > 14_000);
+    for prefix in ["b", "br", "reader12", "number", "nobody"] {
+        let began = Instant::now();
+        let found = timed(&format!("suggest {prefix:?}"), || {
+            store.suggest_addresses(prefix, 5).unwrap()
+        });
+        assert_eq!(found.is_empty(), prefix == "nobody", "{prefix}");
+        assert!(began.elapsed().as_millis() < 1000, "{prefix} is slow");
+    }
+    // As if the mail had been saved before suggestions existed.
+    store
+        .write(|tx| {
+            tx.execute_batch(
+                "DELETE FROM mail_people; DELETE FROM people;
+                 INSERT INTO meta SELECT 'people_todo', max(id) FROM messages;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let mut slowest = 0.0f64;
+    timed("index 100k for suggestions", || {
+        loop {
+            let began = Instant::now();
+            let more = store.index_people(500).unwrap();
+            slowest = slowest.max(began.elapsed().as_secs_f64() * 1000.0);
+            if !more {
+                break;
+            }
+        }
+    });
+    println!("slowest batch of 500: {slowest:.1} ms");
+    assert_eq!(store.suggest_addresses("br", 5).unwrap().len(), 5);
     timed("counts", || store.counts().unwrap());
     timed("folders", || store.folders().unwrap());
     drop(store);

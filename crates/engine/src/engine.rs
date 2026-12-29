@@ -538,6 +538,24 @@ impl Inner {
 pub struct Engine {
     inner: Arc<Inner>,
     sender: Option<JoinHandle<()>>,
+    /// Reads older mail for address suggestions, once.
+    indexer: Option<JoinHandle<()>>,
+}
+
+/// Small enough that nothing else waits noticeably for the database.
+const INDEX_BATCH: u32 = 500;
+
+fn index_people(inner: &Inner) {
+    while !inner.stop.load(Ordering::SeqCst) {
+        match inner.store.index_people(INDEX_BATCH) {
+            Ok(true) => thread::sleep(Duration::from_millis(20)),
+            Ok(false) => break,
+            Err(_) => {
+                log::error!("older mail could not be read for suggestions");
+                break;
+            }
+        }
+    }
 }
 
 impl Engine {
@@ -589,7 +607,15 @@ impl Engine {
         let mut engine = Engine {
             inner,
             sender: None,
+            indexer: None,
         };
+        let inner = engine.inner.clone();
+        engine.indexer = Some(
+            thread::Builder::new()
+                .name("bemail-people".into())
+                .spawn(move || index_people(&inner))
+                .map_err(io_error)?,
+        );
         let inner = engine.inner.clone();
         engine.sender = Some(
             thread::Builder::new()
@@ -643,6 +669,11 @@ impl Engine {
     /// The draft behind a row of [`Scope::Outbox`], for [`MailService::cancel_send`].
     pub fn outbox_draft(&self, id: MessageId) -> Option<DraftId> {
         (id < 0).then_some(-id)
+    }
+
+    /// Addresses from the user's mail for what has been typed so far.
+    pub fn suggest_addresses(&self, prefix: &str, limit: usize) -> Result<Vec<Address>> {
+        self.inner.store.suggest_addresses(prefix, limit)
     }
 
     /// Something the user should know about an account, such as a change the server
@@ -844,7 +875,10 @@ impl Drop for Engine {
         for w in workers {
             w.stop();
         }
-        if let Some(t) = self.sender.take() {
+        for t in [self.sender.take(), self.indexer.take()]
+            .into_iter()
+            .flatten()
+        {
             let _ = t.join();
         }
         lock(&self.inner.events).senders.clear();

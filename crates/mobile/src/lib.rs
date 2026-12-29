@@ -739,6 +739,11 @@ impl MailCore {
     }
 
     /// Something the user should know about an account. Cleared by reading it.
+    /// Addresses from the user's mail that begin, or are named, like `prefix`.
+    pub fn suggest_addresses(&self, prefix: String, limit: u32) -> Result<Vec<Address>> {
+        Ok(self.engine().suggest_addresses(&prefix, limit as usize)?)
+    }
+
     pub fn take_notice(&self, account: i64) -> Option<String> {
         self.engine().take_notice(account)
     }
