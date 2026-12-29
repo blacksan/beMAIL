@@ -46,5 +46,7 @@ shot() {
 shot inbox-dark --theme dark
 shot inbox-light --theme light
 shot html-mail --theme dark --search newsletter
+shot phone-dark --theme dark --phone
+shot phone-light --theme light --phone
 shot editor --theme light "mailto:someone@example.com?subject=Hello&body=A%20first%20line"
 ls -l "$out"

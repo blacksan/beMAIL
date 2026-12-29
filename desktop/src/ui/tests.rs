@@ -3,6 +3,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bemail_engine::{FolderRole, MailService as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, WindowOptions};
@@ -10,6 +12,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, WindowOptions};
 use super::{Config, Layout, Mail, Overlay, View, bind_keys};
 use crate::demo::{DemoService, Options};
 use crate::settings::Settings;
+use crate::transfer::Code;
 
 struct App {
     window: AnyWindowHandle,
@@ -242,6 +245,78 @@ fn a_menu_opens_and_escape_closes_it(cx: &mut TestAppContext) {
         assert!(m.overlay.is_none());
         assert_eq!(m.view, View::AllInboxes);
     });
+}
+
+/// The accounts in the code on screen, read back from its text.
+fn in_code(mail: &Mail) -> Vec<String> {
+    let Some(Overlay::Phone(phone)) = &mail.overlay else {
+        panic!("no panel");
+    };
+    let Code::Ready { text, .. } = &phone.code else {
+        return Vec::new();
+    };
+    let data = URL_SAFE_NO_PAD
+        .decode(text.strip_prefix("BEMAIL1:").expect("mark"))
+        .expect("base64");
+    let json = miniz_oxide::inflate::decompress_to_vec(&data).expect("deflate");
+    let value: serde_json::Value = serde_json::from_slice(&json).expect("JSON");
+    let accounts = value["a"].as_array().expect("accounts");
+    accounts
+        .iter()
+        .map(|a| a["e"].as_str().expect("email").to_string())
+        .collect()
+}
+
+#[gpui_kit::test]
+fn the_phone_panel_shows_the_chosen_accounts(cx: &mut TestAppContext) {
+    let app = open(cx, Options::default(), Layout::Linux);
+    app.wait(cx, "accounts", |m| m.accounts_loaded);
+    app.update(cx, |m, window, cx| m.set_up_phone(window, cx));
+    let (all, first) = app.update(cx, |m, _, _| {
+        assert!(!m.web_wanted());
+        let Some(Overlay::Phone(phone)) = &m.overlay else {
+            panic!("no panel");
+        };
+        // The demo's Gmail and Outlook accounts cannot be typed into the phone.
+        assert_eq!(phone.left_out.len(), 2);
+        (in_code(m), phone.accounts[0].clone())
+    });
+    assert_eq!(all.len(), 2);
+
+    // From the keyboard: Tab to the first account and press it.
+    cx.simulate_keystrokes(app.window, "tab");
+    press(cx, &app, "space");
+    app.update(cx, |m, _, _| {
+        let now = in_code(m);
+        assert_eq!(now.len(), 1);
+        assert!(!now.contains(&first.2));
+    });
+    app.update(cx, |m, _, cx| m.toggle_phone_account(first.0, cx));
+    app.update(cx, |m, _, _| assert_eq!(in_code(m), all));
+
+    cx.simulate_keystrokes(app.window, "escape");
+    app.update(cx, |m, _, _| assert!(m.overlay.is_none()));
+}
+
+/// A key going down and up again, which is what presses a focused button.
+fn press(cx: &mut TestAppContext, app: &App, key: &'static str) {
+    let keystroke = gpui_kit::Keystroke::parse(key).expect("key");
+    cx.update_window(app.window, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent { keystroke }),
+            cx,
+        );
+    })
+    .expect("window");
+    cx.run_until_parked();
 }
 
 #[gpui_kit::test]

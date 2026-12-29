@@ -9,6 +9,7 @@ mod e2e;
 mod list;
 mod ops;
 mod overlay;
+mod phone;
 mod reader;
 mod settings_screen;
 #[cfg(test)]
@@ -1226,6 +1227,7 @@ impl Mail {
                 window.focus(&self.focus, cx);
                 self.set_view(View::AllInboxes, cx);
             }
+            accounts::AccountsEvent::SetUpPhone => self.set_up_phone(window, cx),
             accounts::AccountsEvent::Changed => {
                 self.refresh_accounts(cx);
                 self.refresh_view(false, cx);

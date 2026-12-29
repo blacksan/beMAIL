@@ -322,6 +322,16 @@ async fn overlays(driver: &Driver, report: &mut Report, cx: &mut AsyncApp) -> Re
             .push("the web view did not come back after the menu".into());
     }
 
+    driver.update(cx, |m, window, cx| m.set_up_phone(window, cx))?;
+    driver.next_frame(cx).await?;
+    sleep(cx, 100).await;
+    if driver.web_visible(cx)? {
+        report
+            .failures
+            .push("the web view stayed above \"Set up a phone\"".into());
+    }
+    driver.update(cx, |m, window, cx| m.close_overlay(window, cx))?;
+
     driver.update(cx, |m, _, cx| {
         m.screen = Screen::Settings;
         cx.notify();
