@@ -195,7 +195,7 @@ impl Mail {
         if let Some(draft) = self.service.outbox_draft(id) {
             let items = vec![MenuItem {
                 label: "Cancel sending".into(),
-                icon: "close",
+                icon: "line-x",
                 action: MenuAction::CancelSend(draft),
             }];
             self.open_menu(at, items, window, cx);
