@@ -57,7 +57,8 @@ pub enum Target {
 impl Mail {
     /// What an action applies to: the selection, in list order, else the open message.
     pub fn selected_ids(&self) -> Vec<MessageId> {
-        if self.view == View::Drafts {
+        // Nothing happens to mail that is out of sight.
+        if self.view == View::Drafts || self.screen != Screen::Mail {
             return Vec::new();
         }
         let mut ids = self.selection.ordered(&self.ids);
@@ -475,7 +476,7 @@ impl Mail {
     }
 
     pub fn reply(&mut self, all: bool, cx: &mut Context<Self>) {
-        if self.waiting().is_some() {
+        if self.waiting().is_some() || self.screen != Screen::Mail {
             return;
         }
         let Some(message) = self.message.clone() else {
@@ -502,7 +503,7 @@ impl Mail {
     }
 
     pub fn forward(&mut self, cx: &mut Context<Self>) {
-        if self.waiting().is_some() {
+        if self.waiting().is_some() || self.screen != Screen::Mail {
             return;
         }
         let Some(message) = self.message.clone() else {

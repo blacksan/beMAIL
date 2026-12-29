@@ -4,8 +4,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Div, Stateful, div, px};
 
 use super::widgets::{MEDIUM, SEMIBOLD, card, chip, disc, pill, rule, switch};
-use super::{Mail, SHORTCUTS};
+use super::{Mail, SHORTCUTS, calendar};
 use crate::settings::{CHECK_CHOICES, ThemeChoice, UNDO_CHOICES};
+
+/// Where the calendars are among the parts of the page.
+pub const CALENDARS: usize = 2;
 
 impl Mail {
     fn setting(&self, icon: &str, title: &'static str, hint: &'static str) -> Div {
@@ -141,6 +144,23 @@ impl Mail {
             )
             .child(rule(&t))
             .child(
+                self.setting(
+                    "calendar",
+                    "Calendar reminders",
+                    "Ring while beMAIL is open, for events that have a reminder",
+                )
+                .child(
+                    switch(&t, "reminders", "Calendar reminders", s.reminders).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.settings.reminders = !this.settings.reminders;
+                            this.save_settings(cx);
+                            cx.notify();
+                        }),
+                    ),
+                ),
+            )
+            .child(rule(&t))
+            .child(
                 self.setting("accounts", "Accounts", "Add, change or remove accounts")
                     .child(
                         pill(
@@ -174,55 +194,55 @@ impl Mail {
                 ),
             );
 
-        let shortcuts = card(&t)
-            .p(px(18.))
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .text_size(px(13.))
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .font_weight(SEMIBOLD)
-                    .child("Keyboard shortcuts"),
-            )
-            .children(SHORTCUTS.iter().map(|(combination, does)| {
-                div()
-                    .flex()
-                    .gap(px(12.))
-                    .child(div().flex_1().child(*does))
-                    .child(
+        let shortcuts =
+            card(&t)
+                .p(px(18.))
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .text_size(px(13.))
+                .child(
+                    div()
+                        .text_size(px(16.))
+                        .font_weight(SEMIBOLD)
+                        .child("Keyboard shortcuts"),
+                )
+                .children(SHORTCUTS.iter().chain(calendar::SHORTCUTS).map(
+                    |(combination, does)| {
                         div()
-                            .text_color(t.mut_)
-                            .font_weight(MEDIUM)
-                            .child(written(combination)),
-                    )
-            }));
+                            .flex()
+                            .gap(px(12.))
+                            .child(div().flex_1().child(*does))
+                            .child(
+                                div()
+                                    .text_color(t.mut_)
+                                    .font_weight(MEDIUM)
+                                    .child(written(combination)),
+                            )
+                    },
+                ));
 
+        let part = || div().flex_none().mx_auto().w_full().max_w(px(760.));
         div()
             .id("settings")
             .flex_1()
             .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.settings_scroll)
+            .flex()
+            .flex_col()
+            .gap(px(16.))
             .child(
-                div()
-                    .mx_auto()
-                    .w_full()
-                    .max_w(px(760.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
-                    .child(
-                        div()
-                            .px(px(6.))
-                            .text_size(px(24.))
-                            .font_weight(SEMIBOLD)
-                            .child("Settings"),
-                    )
-                    .child(general)
-                    .child(shortcuts),
+                part()
+                    .px(px(6.))
+                    .text_size(px(24.))
+                    .font_weight(SEMIBOLD)
+                    .child("Settings"),
             )
+            .child(part().child(general))
+            .child(part().child(self.calendar_settings.clone()))
+            .child(part().child(shortcuts))
     }
 }
 

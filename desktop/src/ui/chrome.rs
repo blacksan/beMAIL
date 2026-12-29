@@ -287,6 +287,15 @@ impl Mail {
             )
             .child(
                 item(
+                    "rail-calendar",
+                    "Calendar",
+                    "calendar",
+                    self.screen == Screen::Calendar,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.show_calendar(window, cx))),
+            )
+            .child(
+                item(
                     "rail-accounts",
                     "Accounts",
                     "accounts",
@@ -331,18 +340,15 @@ impl Mail {
     }
 
     /// One row of the sidebar.
-    #[allow(clippy::too_many_arguments)]
-    fn side_item(
+    fn side_button(
         &self,
         id: impl Into<gpui_kit::ElementId>,
         icon_name: &str,
         label: SharedString,
         count: u32,
-        view: View,
-        cx: &mut Context<Self>,
+        on: bool,
     ) -> Stateful<Div> {
         let t = self.theme;
-        let on = self.view == view && self.screen == Screen::Mail;
         let color = if on { t.onsel } else { t.mut_ };
         let name: SharedString = if count > 0 {
             format!("{label}, {count}").into()
@@ -380,6 +386,20 @@ impl Mail {
                         .child(count.to_string()),
                 )
             })
+    }
+
+    /// A row of the sidebar that shows some mail.
+    fn side_item(
+        &self,
+        id: impl Into<gpui_kit::ElementId>,
+        icon_name: &str,
+        label: SharedString,
+        count: u32,
+        view: View,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let on = self.view == view && self.screen == Screen::Mail;
+        self.side_button(id, icon_name, label, count, on)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.folder_pane = false;
                 this.set_view(view, cx);
@@ -474,6 +494,14 @@ impl Mail {
             )
             .into_any_element(),
         );
+        if inboxes {
+            let on = self.screen == Screen::Calendar;
+            items.push(
+                self.side_button("view-calendar", "calendar", "Calendar".into(), 0, on)
+                    .on_click(cx.listener(|this, _, window, cx| this.show_calendar(window, cx)))
+                    .into_any_element(),
+            );
+        }
         let accounts = self.accounts.clone();
         for account in &accounts {
             let id = account.id;

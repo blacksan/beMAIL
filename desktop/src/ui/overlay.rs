@@ -314,7 +314,7 @@ impl Mail {
     pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.overlay.is_some() {
             self.close_overlay(window, cx);
-        } else if !self.search.read(cx).value().is_empty() {
+        } else if self.screen == super::Screen::Mail && !self.search.read(cx).value().is_empty() {
             self.search
                 .update(cx, |search, cx| search.set_value("", window, cx));
             window.focus(&self.focus, cx);

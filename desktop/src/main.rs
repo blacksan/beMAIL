@@ -6,8 +6,6 @@ mod accountform;
 mod calendar_view;
 mod css;
 mod demo;
-// The calendar screen, which shows the event pane, comes from another branch.
-#[allow(dead_code)]
 mod eventform;
 mod format;
 mod html;
@@ -397,6 +395,7 @@ fn menus(cx: &mut App) {
             MenuItem::action("Archive", ui::Archive),
             MenuItem::action("Check mail", ui::CheckMail),
         ]),
+        Menu::new("Calendar").items([MenuItem::action("Show calendar", ui::OpenCalendar)]),
     ]);
 }
 
