@@ -646,6 +646,8 @@ fn radicale_wrong_password_and_no_calendar() {
 struct Zimbra {
     /// name -> (text, etag)
     events: BTreeMap<String, (String, u32)>,
+    /// Deleted ones, which it still gives when several are asked for at once.
+    trash: BTreeMap<String, (String, u32)>,
     ctag: u32,
     /// `(method, path, had a password)`.
     requests: Vec<(String, String, bool)>,
@@ -665,6 +667,12 @@ impl Zimbra {
         self.ctag += 1;
         let tag = self.ctag;
         self.events.insert(name.into(), (text.into(), tag));
+    }
+
+    fn throw_away(&mut self, name: &str) {
+        self.ctag += 1;
+        let event = self.events.remove(name).unwrap();
+        self.trash.insert(name.into(), event);
     }
 }
 
@@ -827,7 +835,7 @@ impl Zimbra {
                     .filter_map(|p| p.split("</d:href>").next())
                     .map(|href| {
                         let name = href.rsplit('/').next().unwrap();
-                        match self.events.get(name) {
+                        match self.events.get(name).or_else(|| self.trash.get(name)) {
                             // An absolute href, encoded another way.
                             Some((text, tag)) => response(
                                 &format!(
@@ -875,8 +883,7 @@ impl Zimbra {
                     }
                     "DELETE" if have.is_none() => none,
                     "DELETE" => {
-                        self.events.remove(name);
-                        self.ctag += 1;
+                        self.throw_away(name);
                         (204, String::new(), String::new())
                     }
                     _ => (405, String::new(), String::new()),
@@ -1015,6 +1022,37 @@ fn a_zimbra_like_server() {
         .unwrap();
     s.synced();
     assert_eq!(state.lock().unwrap().events.len(), 1);
+}
+
+#[test]
+fn what_lies_in_the_servers_trash_is_gone() {
+    let Some(dovecot) = dovecot() else { return };
+    let state = Arc::new(Mutex::new(Zimbra::default()));
+    {
+        let mut state = state.lock().unwrap();
+        state.put("kept.ics", &timed("kept", "Kept", 1, &[]));
+        let weekly = ["RRULE:FREQ=WEEKLY"];
+        state.put("weekly.ics", &timed("weekly", "Weekly", 2, &weekly));
+        state.put("once.ics", &timed("once", "Thrown away", 3, &[]));
+    }
+    let s = setup(&dovecot, serve(state.clone()), &[]);
+    s.synced();
+    assert!(!s.titled("Weekly").is_empty());
+    // Deleted in webmail.
+    state.lock().unwrap().throw_away("weekly.ics");
+    state.lock().unwrap().throw_away("once.ics");
+    for _ in 0..2 {
+        s.synced();
+        assert!(s.titled("Weekly").is_empty());
+        assert!(s.titled("Thrown away").is_empty());
+        assert_eq!(s.titled("Kept").len(), 1);
+    }
+    // Deleted here.
+    let kept = s.one("Kept").event;
+    s.engine.delete_event(kept, 0, EditScope::All).unwrap();
+    s.synced();
+    s.synced();
+    assert!(s.occurrences().is_empty());
 }
 
 #[test]
