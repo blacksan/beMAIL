@@ -661,10 +661,6 @@ impl Zimbra {
         let tag = self.ctag;
         self.events.insert(name.into(), (text.into(), tag));
     }
-
-    fn count(&self, method: &str) -> usize {
-        self.requests.iter().filter(|r| r.0 == method).count()
-    }
 }
 
 const HOME: &str = "/dav/alice%40example.test/";
