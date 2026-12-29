@@ -37,6 +37,9 @@ interface CalendarRepository {
     suspend fun save(draft: EventDraft, scope: EditScope): Long
     suspend fun delete(eventId: Long, occurrence: Long, scope: EditScope)
 
+    /** Deletes several events whole. */
+    suspend fun deleteAll(eventIds: List<Long>)
+
     suspend fun reminders(from: Instant, to: Instant, zone: ZoneId): List<Reminder>
 
     suspend fun conflicts(): List<CalendarConflict>

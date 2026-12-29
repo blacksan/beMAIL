@@ -39,6 +39,7 @@ data class SampleEvent(
     val pending: Boolean = false,
     val readOnlyReason: String = "",
     val notifiesOthers: Boolean = false,
+    val related: List<Long> = emptyList(),
 )
 
 /**
@@ -132,6 +133,7 @@ class SampleCalendarRepository(
             deletable = editable,
             readOnlyReason = event.readOnlyReason,
             notifiesOthers = event.notifiesOthers,
+            related = event.related,
         )
     }
 
@@ -149,6 +151,8 @@ class SampleCalendarRepository(
         events.remove(eventId)
         changed()
     }
+
+    override suspend fun deleteAll(eventIds: List<Long>) = eventIds.forEach { delete(it, 0, EditScope.ALL) }
 
     override suspend fun reminders(from: Instant, to: Instant, zone: ZoneId): List<Reminder> =
         events.values.flatMap { event ->

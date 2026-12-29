@@ -155,10 +155,23 @@ fun EventScreen(viewModel: EventViewModel, onBack: () -> Unit, onEdit: (EditScop
                     viewModel.delete(it)
                 },
             )
+        } else if (detail.related.isNotEmpty()) {
+            RelatedDialog(
+                detail,
+                onDismiss = { deleting = false },
+                onOne = {
+                    deleting = false
+                    viewModel.delete(EditScope.ALL)
+                },
+                onAll = {
+                    deleting = false
+                    viewModel.deleteWithRelated()
+                },
+            )
         } else {
             AlertDialog(
                 onDismissRequest = { deleting = false },
-                title = { Text("Delete this event?") },
+                title = { Text(if (detail.row.repeating) "Delete all times of this meeting?" else "Delete this event?") },
                 text = { Text(tells.ifEmpty { "It is removed from the calendar on the server too." }) },
                 confirmButton = {
                     TextButton(onClick = {
@@ -170,6 +183,32 @@ fun EventScreen(viewModel: EventViewModel, onBack: () -> Unit, onEdit: (EditScop
             )
         }
     }
+}
+
+/** Some organisers' systems send each time of a repeating meeting as an invitation of its own. */
+@Composable
+private fun RelatedDialog(detail: EventDetail, onDismiss: () -> Unit, onOne: () -> Unit, onAll: () -> Unit) {
+    val others = detail.related.size
+    val organiser = detail.organiser?.name ?: "the same organiser"
+    val more = if (others == 1) "1 more meeting" else "$others more meetings"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete a repeating meeting") },
+        text = {
+            Column {
+                Text(
+                    "$more with this name from $organiser ${if (others == 1) "is" else "are"} coming up. " +
+                        "The organiser may be told that you declined.",
+                    Modifier.padding(bottom = 8.dp),
+                )
+                TextButton(onClick = onOne, Modifier.fillMaxWidth()) {
+                    Text(if (detail.row.repeating) "Only this series" else "Only this one")
+                }
+                TextButton(onClick = onAll, Modifier.fillMaxWidth()) { Text("All ${others + 1} of them") }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

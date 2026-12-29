@@ -116,6 +116,8 @@ data class EventDetail(
     val invitation: Boolean = false,
     /** Saving or deleting makes the server send mail to other people. */
     val notifiesOthers: Boolean = false,
+    /** For an invitation: other coming meetings with the same name and organiser, perhaps parts of one series. */
+    val related: List<Long> = emptyList(),
 )
 
 /** Something for the phone to ring. */

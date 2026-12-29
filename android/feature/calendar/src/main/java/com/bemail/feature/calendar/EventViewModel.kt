@@ -70,4 +70,13 @@ class EventViewModel(
             deleted.value = true
         }
     }
+
+    /** This meeting and those that look like its other times. */
+    fun deleteWithRelated() {
+        val related = state.value.detail?.related.orEmpty()
+        viewModelScope.reporting(messenger) {
+            repository.deleteAll(related + eventId)
+            deleted.value = true
+        }
+    }
 }

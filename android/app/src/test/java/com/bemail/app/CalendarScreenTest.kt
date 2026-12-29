@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Density
 import androidx.navigation3.runtime.NavKey
 import com.bemail.core.designsystem.component.Messenger
 import com.bemail.core.designsystem.theme.AppTheme
+import com.bemail.core.model.Address
 import com.bemail.core.model.CalendarConflict
 import com.bemail.core.model.CalendarStatus
 import com.bemail.core.model.EditScope
@@ -203,6 +204,18 @@ class CalendarScreenTest {
         compose.onNodeWithText("All of them").assertIsDisplayed()
         tapText("Only this one")
         assertEquals(EditScope.THIS, calendar.deleted.single().third)
+        compose.onNodeWithText("December 2026").assertIsDisplayed()
+    }
+
+    @Test
+    fun deletingAMeetingThatWasSentOncePerTimeOffersThemAll() {
+        calendar.events[4L] = calendar.events.getValue(4L).copy(organiser = Address("Carol", "carol@example.org"), related = listOf(5L))
+        show(InboxKey, CalendarKey, EventKey(4, 0))
+        tap("Delete")
+        compose.onNodeWithText("Only this one").assertIsDisplayed()
+        picture("event_delete_related")
+        tapText("All 2 of them")
+        assertEquals(setOf(4L, 5L), calendar.deleted.map { it.first }.toSet())
         compose.onNodeWithText("December 2026").assertIsDisplayed()
     }
 

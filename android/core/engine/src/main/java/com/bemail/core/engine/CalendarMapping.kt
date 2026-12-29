@@ -167,6 +167,7 @@ internal fun FfiDetail.toModel() = EventDetail(
     readOnlyReason = readOnlyReason,
     invitation = invitation,
     notifiesOthers = notifiesOthers,
+    related = related,
 )
 
 internal fun FfiReminder.toModel() = Reminder(

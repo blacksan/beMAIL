@@ -362,12 +362,8 @@ impl Run<'_> {
             return Ok(());
         }
         let stamp = |at: i64| format!("{}Z", zone::write_date_time(zone::utc_civil(at)));
-        let listing = dav::list(
-            http,
-            &url,
-            &stamp(now() - 365 * DAY),
-            &stamp(now() + 731 * DAY),
-        )?;
+        let (from, to) = (now() - 365 * DAY, now() + 731 * DAY);
+        let listing = dav::list(http, &url, &stamp(from), &stamp(to))?;
         let local = self
             .db
             .read(|c| store::resources(c, "r.calendar=?1", [calendar]))?;
@@ -384,8 +380,31 @@ impl Run<'_> {
             .filter(|r| r.pending != CREATE && !listed.contains(r.href.as_str()))
             .map(|r| r.href.clone())
             .collect();
-        wanted.extend(missing.iter().cloned());
-        let mut fetched = dav::multiget(http, &url, &wanted)?;
+        // Asked for several at once, Zimbra also gives what lies in its trash, as if it were
+        // still here. So those that should have been listed are asked for by themselves.
+        let expected: HashSet<String> = self.db.read(|c| {
+            Ok(c.prepare(
+                "SELECT href FROM resource WHERE calendar=?1 AND first < ?3 AND last > ?2",
+            )?
+            .query_map([calendar, from + 2 * DAY, to - 2 * DAY], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?)
+        })?;
+        let mut fetched = Vec::new();
+        for href in &missing {
+            if !expected.contains(href) {
+                wanted.push(href.clone());
+            } else if let Some(at) = dav::url_of(href) {
+                self.go_on()?;
+                if let Some((data, etag)) = dav::get(http, &at)? {
+                    fetched.push(dav::Fetched {
+                        href: href.clone(),
+                        etag,
+                        data: Some(data),
+                    });
+                }
+            }
+        }
+        fetched.extend(dav::multiget(http, &url, &wanted)?);
         let answered: HashSet<String> = fetched.iter().map(|f| f.href.clone()).collect();
         fetched.extend(
             missing
