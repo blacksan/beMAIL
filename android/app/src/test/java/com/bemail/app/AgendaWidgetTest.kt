@@ -47,7 +47,7 @@ class AgendaWidgetTest {
 
     private fun draw(name: String, agenda: Agenda, size: DpSize): List<String> {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
-        val views = runBlocking { GlanceRemoteViews().compose(activity, size) { AgendaContent(agenda) }.remoteViews }
+        val views = runBlocking { GlanceRemoteViews().compose(activity, size) { AgendaContent(agenda, still = true) }.remoteViews }
         val density = activity.resources.displayMetrics.density
         val parent = FrameLayout(activity)
         activity.setContentView(
@@ -68,7 +68,7 @@ class AgendaWidgetTest {
     @Test
     fun theComingEvents() {
         val dark = draw("widget_dark", sample(ThemeMode.DARK), DpSize(360.dp, 330.dp))
-        assertTrue(dark.toString(), dark.containsAll(listOf("Tuesday", "29 December")))
+        assertTrue(dark.toString(), dark.containsAll(listOf("Tuesday", "29 December", "Today", "Aisha on leave")))
         draw("widget_light", sample(ThemeMode.LIGHT), DpSize(360.dp, 330.dp))
         draw("widget_narrow", sample(ThemeMode.DARK), DpSize(170.dp, 200.dp))
     }
@@ -77,7 +77,8 @@ class AgendaWidgetTest {
     fun oneLineShowsTheNextEvent() {
         val agenda = sample(ThemeMode.DARK)
         val texts = draw("widget_line", agenda, DpSize(300.dp, 60.dp))
-        assertEquals(agenda.days.first().rows.first().title, texts.first())
+        // Not the leave that lasts all day.
+        assertEquals(agenda.days.first().rows.first { it.timeEnd != "day" }.title, texts.first())
     }
 
     @Test

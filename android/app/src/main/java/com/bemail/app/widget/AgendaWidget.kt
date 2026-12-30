@@ -108,8 +108,9 @@ private fun open(context: Context, row: AgendaRow): Intent = open(context, ACTIO
     .putExtra(EXTRA_EVENT_ID, row.eventId)
     .putExtra(EXTRA_OCCURRENCE, row.occurrence)
 
+/** [still] draws the first events without a list to scroll, for a picture. */
 @Composable
-internal fun AgendaContent(agenda: Agenda) {
+internal fun AgendaContent(agenda: Agenda, still: Boolean = false) {
     val context = LocalContext.current
     val dark = appColours(context, darkTheme = true, wallpaper = agenda.wallpaper)
     val light = appColours(context, darkTheme = false, wallpaper = agenda.wallpaper)
@@ -131,7 +132,7 @@ internal fun AgendaContent(agenda: Agenda) {
         } else {
             Column(GlanceModifier.fillMaxSize().padding(start = 12.dp, top = 8.dp, end = 12.dp)) {
                 Header(agenda, colours)
-                if (agenda.days.isEmpty()) Nothing(agenda, colours) else Events(agenda, colours)
+                if (agenda.days.isEmpty()) Nothing(agenda, colours) else Events(agenda, colours, still)
             }
         }
     }
@@ -176,25 +177,31 @@ private sealed interface Item {
 }
 
 @Composable
-private fun Events(agenda: Agenda, colours: Colours) {
-    val context = LocalContext.current
+private fun Events(agenda: Agenda, colours: Colours, still: Boolean) {
     val items = agenda.days.flatMap { day -> listOf(Item.Day(day.date)) + day.rows.map(Item::Event) } + Item.End
-    LazyColumn(GlanceModifier.fillMaxSize()) {
-        items(items.size) { index ->
-            when (val item = items[index]) {
-                is Item.Day -> Text(
-                    dayHeading(item.date, agenda.today),
-                    GlanceModifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
-                    style = TextStyle(colours.muted, 12.sp, FontWeight.Bold),
-                    maxLines = 1,
-                )
-                // The gap lies outside the card, which a margin cannot do here.
-                is Item.Event -> Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    EventCard(item.row, colours, GlanceModifier.clickable(actionStartActivity(open(context, item.row))))
-                }
-                Item.End -> Spacer(GlanceModifier.height(6.dp))
-            }
+    if (still) {
+        Column(GlanceModifier.fillMaxSize()) { items.take(8).forEach { ItemContent(it, agenda, colours) } }
+    } else {
+        LazyColumn(GlanceModifier.fillMaxSize()) {
+            items(items.size) { ItemContent(items[it], agenda, colours) }
         }
+    }
+}
+
+@Composable
+private fun ItemContent(item: Item, agenda: Agenda, colours: Colours) {
+    when (item) {
+        is Item.Day -> Text(
+            dayHeading(item.date, agenda.today),
+            GlanceModifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
+            style = TextStyle(colours.muted, 12.sp, FontWeight.Bold),
+            maxLines = 1,
+        )
+        // The gap lies outside the card, which a margin cannot do here.
+        is Item.Event -> Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+            EventCard(item.row, colours, GlanceModifier.clickable(actionStartActivity(open(LocalContext.current, item.row))))
+        }
+        Item.End -> Spacer(GlanceModifier.height(6.dp))
     }
 }
 
@@ -236,7 +243,8 @@ private fun Bar(colour: Long) {
 @Composable
 private fun Line(agenda: Agenda, colours: Colours) {
     val day = agenda.days.firstOrNull()
-    val row = day?.rows?.firstOrNull()
+    // A leave or a holiday lasts all day and would hide the next meeting.
+    val row = day?.rows?.let { rows -> rows.firstOrNull { it.timeEnd != "day" } ?: rows.firstOrNull() }
     val tap = if (row == null) GlanceModifier else GlanceModifier.clickable(actionStartActivity(open(LocalContext.current, row)))
     Row(tap.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         if (day == null || row == null) {
