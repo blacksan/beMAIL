@@ -68,7 +68,7 @@ class AgendaWidgetTest {
     @Test
     fun theComingEvents() {
         val dark = draw("widget_dark", sample(ThemeMode.DARK), DpSize(360.dp, 330.dp))
-        assertTrue(dark.toString(), dark.containsAll(listOf("Tuesday", "29 December", "Today, 29 December", "Aisha on leave")))
+        assertTrue(dark.toString(), dark.containsAll(listOf("Tuesday", "29 December", "Today", "Aisha on leave")))
         draw("widget_light", sample(ThemeMode.LIGHT), DpSize(360.dp, 330.dp))
         draw("widget_narrow", sample(ThemeMode.DARK), DpSize(170.dp, 200.dp))
     }

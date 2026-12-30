@@ -192,7 +192,8 @@ private fun Events(agenda: Agenda, colours: Colours, still: Boolean) {
 private fun ItemContent(item: Item, agenda: Agenda, colours: Colours) {
     when (item) {
         is Item.Day -> Text(
-            dayHeading(item.date, agenda.today),
+            // Today's date is right above.
+            if (item.date == agenda.today) "Today" else dayHeading(item.date, agenda.today),
             GlanceModifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
             style = TextStyle(colours.muted, 12.sp, FontWeight.Bold),
             maxLines = 1,
@@ -221,9 +222,10 @@ private fun EventCard(row: AgendaRow, colours: Colours, modifier: GlanceModifier
             Text(row.timeEnd, style = TextStyle(colours.muted, 13.sp), maxLines = 1)
         }
         Bar(row.colour)
+        val wide = LocalSize.current.width >= WIDE.width
         Column(GlanceModifier.defaultWeight().padding(start = 10.dp)) {
-            Text(row.title, style = TextStyle(colours.text, 14.sp, FontWeight.Medium), maxLines = 1)
-            if (row.subtitle.isNotEmpty() && LocalSize.current.width >= WIDE.width) {
+            Text(row.title, style = TextStyle(colours.text, 14.sp, FontWeight.Medium), maxLines = if (wide) 1 else 2)
+            if (wide && row.subtitle.isNotEmpty()) {
                 Text(row.subtitle, style = TextStyle(colours.muted, 12.sp), maxLines = 1)
             }
         }
