@@ -78,11 +78,74 @@ jobs:
       - name: Build
         run: cargo build -p bemail --release --locked 2>&1 | tee out/build-log.txt
 
+      # Only when publishing. Without the secrets the app is still built, but macOS warns about it.
+      - name: Apple certificate
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          [ -n "$CERTIFICATE" ] || { echo "::warning::No MACOS_CERTIFICATE secret: the macOS app is not signed"; exit 0; }
+          for name in PASSWORD API_KEY API_KEY_ID API_ISSUER; do
+            [ -n "${!name}" ] || { echo "::error::The secret for $name is missing, see desktop/SIGNING.md"; exit 1; }
+          done
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          lock=$(openssl rand -hex 16)
+          security create-keychain -p "$lock" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$lock" "$keychain"
+          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/signing.p12"
+          # From Apple, for a certificate made without a Mac: such a file does not hold who issued it.
+          curl -fsS -o "$RUNNER_TEMP/issuer.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/issuer.cer" -k "$keychain" || true
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$lock" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          [ -n "$identity" ] || { echo "::error::MACOS_CERTIFICATE holds no valid Developer ID Application certificate"; exit 1; }
+          (umask 077; printf '%s\n' "$API_KEY" > "$RUNNER_TEMP/notary.p8")
+          {
+            echo "MACOS_IDENTITY=$identity"
+            echo "APPLE_API_KEY_FILE=$RUNNER_TEMP/notary.p8"
+            echo "APPLE_API_KEY_ID=$API_KEY_ID"
+            echo "APPLE_API_ISSUER=$API_ISSUER"
+          } >> "$GITHUB_ENV"
+
       - name: Package
         run: |
           binary=target/release/bemail
           [ "$RUNNER_OS" = Windows ] && binary=$binary.exe
           desktop/packaging/package.sh "$binary" packages
+
+      - name: Package for any Linux
+        if: runner.os == 'Linux'
+        env:
+          FLATPAK_RUNTIME: "50"
+        run: |
+          sudo apt-get install -y flatpak gnome-keyring appstream
+          # The runner does not let ordinary programs make the sandbox.
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0 || true
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub "org.gnome.Platform//$FLATPAK_RUNTIME" 2>&1 | tail -3
+          desktop/packaging/flatpak.sh target/release/bemail packages
+          appstreamcli validate --no-net desktop/packaging/io.github.blacksan.bemail.metainfo.xml || true
+          flatpak install --user --noninteractive --bundle packages/*.flatpak
+
+      # The names are not secret; Partner Center gives them once the app's name is reserved.
+      - name: Package for the Microsoft Store, and install it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+        run: |
+          try { desktop/packaging/msix.ps1 -Binary target/release/bemail.exe -Out store -Install }
+          catch { Write-Host "::error title=store package::$($_.Exception.Message)"; throw }
 
       - name: Smoke test and screenshots (Linux)
         if: runner.os == 'Linux'
@@ -93,13 +156,33 @@ jobs:
           dbus-run-session -- target/release/bemail --smoke out/smoke.json 2>&1 | tee out/log.txt
           dbus-run-session -- desktop/packaging/screenshots.sh target/release/bemail shots
 
+      - name: Smoke test of the Flatpak, and its way to the keyring
+        if: runner.os == 'Linux'
+        run: |
+          export DISPLAY=:99
+          id=io.github.blacksan.bemail
+          dbus-run-session -- bash -eo pipefail -c "
+            printf test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            flatpak run --user --command=gdbus $id call --session --dest org.freedesktop.secrets \
+              --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.ReadAlias default
+            flatpak run --user --filesystem=$PWD/out $id --smoke $PWD/out/flatpak.json" 2>&1 | tee out/flatpak-log.txt
+
       - name: Smoke test (macOS)
         if: runner.os == 'macOS'
-        run: target/release/bemail --smoke out/smoke.json 2>&1 | tee out/log.txt
+        run: |
+          # The app as people get it.
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/dmg" packages/*.dmg
+          "$RUNNER_TEMP/dmg/beMAIL.app/Contents/MacOS/bemail" --smoke "$PWD/out/smoke.json" 2>&1 | tee out/log.txt
 
       - name: Smoke test (Windows)
         if: runner.os == 'Windows'
         run: target/release/bemail.exe --smoke out/smoke.json 2>&1 | tee out/log.txt
+
+      - name: Smoke test of the Store package
+        if: runner.os == 'Windows'
+        run: |
+          alias=$(cygpath "$LOCALAPPDATA")/Microsoft/WindowsApps/bemail.exe
+          powershell -NoProfile -Command "\$p = Start-Process '$(cygpath -w "$alias")' -ArgumentList '--smoke','$(cygpath -w "$PWD/out/store.json")' -PassThru -Wait; exit \$p.ExitCode"
 
       - name: Screenshots (macOS and Windows)
         if: ${{ !cancelled() && runner.os != 'Linux' }}
@@ -123,6 +206,13 @@ jobs:
               bad = [i for i, l in enumerate(lines) if l.startswith('error') or 'panicked' in l or 'FAILED' in l]
               if bad:
                   note('error', 'build or test', '\n'.join(lines[bad[0]:bad[0] + 60]))
+          for name in ('flatpak', 'store'):
+              extra, extra_log = pathlib.Path(f'out/{name}.json'), pathlib.Path(f'out/{name}-log.txt')
+              if extra.exists():
+                  d = json.loads(extra.read_text(encoding='utf-8'))
+                  note('notice' if d.get('passed') else 'error', f'{name} smoke', json.dumps(d, separators=(',', ':')))
+              elif extra_log.exists():
+                  note('error', f'{name} smoke', extra_log.read_text(errors='replace')[-2500:])
           report, log = pathlib.Path('out/smoke.json'), pathlib.Path('out/log.txt')
           if report.exists():
               d = json.loads(report.read_text(encoding='utf-8'))
@@ -138,6 +228,14 @@ jobs:
         with:
           name: bemail-${{ matrix.name }}
           path: packages/
+          if-no-files-found: error
+
+      # To be uploaded in Partner Center; nobody can install it from here.
+      - uses: actions/upload-artifact@v4
+        if: success() && runner.os == 'Windows'
+        with:
+          name: store-windows
+          path: store/
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
