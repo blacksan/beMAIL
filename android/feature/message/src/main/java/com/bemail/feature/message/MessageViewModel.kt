@@ -13,6 +13,7 @@ import com.bemail.core.model.MailFailure
 import com.bemail.core.model.MailMessage
 import com.bemail.core.model.MessageSummary
 import com.bemail.core.ui.MessageRowModel
+import com.bemail.core.ui.fullTime
 import com.bemail.core.ui.listTime
 import com.bemail.core.ui.moveWithUndo
 import com.bemail.core.ui.reporting
@@ -38,6 +39,7 @@ data class MessageState(
     val message: MailMessage? = null,
     val place: String = "",
     val time: String = "",
+    val fullTime: String = "",
     val recipients: String = "",
     /** The sanitised HTML body; null for a plain one. */
     val html: RenderedMail? = null,
@@ -63,6 +65,12 @@ internal fun recipientsLine(message: MailMessage, ownEmail: String = ""): String
         others == 1 -> "to $who and 1 other"
         else -> "to $who and $others others"
     }
+}
+
+/** Whether anyone but the sender and [ownEmail] got the message, so that a reply can go to more than one. */
+internal fun hasOthers(message: MailMessage, ownEmail: String): Boolean {
+    val known = message.replyTo.ifEmpty { listOf(message.summary.from) }.map { it.email.lowercase() } + ownEmail.lowercase()
+    return (message.to + message.cc).any { it.email.lowercase() !in known }
 }
 
 /** What is read from the repository about the open message. */
@@ -108,13 +116,13 @@ class MessageViewModel(
         val summary = message.summary
         val account = accounts.firstOrNull { it.id == summary.accountId }
         val folder = folders.firstOrNull { it.id == c.folderId }
-        val others = (message.to + message.cc).count { !it.email.equals(account?.email, ignoreCase = true) }
         return MessageState(
             loading = false,
             gone = c.gone,
             message = message,
             place = listOfNotNull(account?.name, folder?.name).joinToString(" · "),
             time = listTime(summary.sentAt, clock.instant(), clock.zone),
+            fullTime = fullTime(summary.sentAt, clock.zone),
             recipients = recipientsLine(message, account?.email.orEmpty()),
             html = c.html,
             showPictures = c.showPictures,
@@ -128,7 +136,7 @@ class MessageViewModel(
             folders = folders.filter { it.accountId == summary.accountId && it.id != c.folderId && it.role != FolderRole.DRAFTS },
             inTrash = folder?.role == FolderRole.TRASH,
             inSpam = folder?.role == FolderRole.SPAM,
-            canReplyAll = others > 1,
+            canReplyAll = hasOthers(message, account?.email.orEmpty()),
             busy = c.busy,
             confirmDelete = c.confirmDelete,
         )

@@ -277,6 +277,9 @@ def run(servers):
 
     step("reply")
     open_message("Plain hello e2e")
+    tap("to you", pause=1)
+    expect("Sent", exact=True)
+    shot("people")
     tap("Reply", exact=True, pause=3)
     expect("Subject")
     fill("Message", "REPLYMARKER42")

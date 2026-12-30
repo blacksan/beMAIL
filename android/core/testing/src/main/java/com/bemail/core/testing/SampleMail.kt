@@ -74,12 +74,14 @@ internal object SampleMail {
         folder: String = folderId(account, FolderRole.INBOX),
         conversation: String = id,
         others: List<Address> = emptyList(),
+        cc: List<Address> = emptyList(),
     ) = MailMessage(
         summary = MessageSummary(
             id = id, accountId = account, folderId = folder, conversationId = conversation, from = from, subject = subject,
             preview = preview, sentAt = sentAt, unread = unread, starred = starred, hasAttachments = attachments.isNotEmpty(),
         ),
         to = listOf(me(account)) + others,
+        cc = cc,
         bodyText = body,
         bodyHtml = html,
         attachments = attachments,
@@ -119,7 +121,7 @@ internal object SampleMail {
                 body = "Hi,\n\nHere are the shots from this morning. The garden side gets the best light after four, so I " +
                     "would set the tables there and keep the terrace for music.\n\nThe floor plan is attached too. Can " +
                     "you confirm the headcount by Wednesday?\n\nAchieng",
-                conversation = "venue", others = listOf(wanjiru, leila),
+                conversation = "venue", others = listOf(wanjiru), cc = listOf(leila),
             ),
         )
         val earlierInVenue = listOf(
