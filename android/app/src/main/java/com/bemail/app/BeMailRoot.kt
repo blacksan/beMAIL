@@ -1,5 +1,7 @@
 package com.bemail.app
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -50,6 +53,7 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import com.bemail.app.update.UpdateCard
 import com.bemail.app.update.updateStatus
+import com.bemail.app.widget.AgendaWidgetReceiver
 import com.bemail.core.designsystem.component.EmptyState
 import com.bemail.core.designsystem.component.FloatingNavBar
 import com.bemail.core.designsystem.component.FloatingNavBarSpace
@@ -198,7 +202,7 @@ private fun Pages(
     }
 
     if (!welcome) {
-        LaunchedEffect(requests) { requests.collect { push(it) } }
+        LaunchedEffect(requests) { requests.collect { if (it in tabKeys) selectTab(tabKeys.indexOf(it)) else push(it) } }
     }
 
     LaunchedEffect(env.messenger) {
@@ -396,6 +400,7 @@ private fun Pages(
                                         onUpdate = env.updates::advance,
                                         calendarSummary = calendars.summary,
                                         onCalendars = { push(CalendarsKey) },
+                                        onAddWidget = addWidget(),
                                         accounts = {
                                             AccountsSection(
                                                 viewModel = viewModel(key = "accounts") {
@@ -505,4 +510,13 @@ private fun ListAndDetail(
             }
         }
     }
+}
+
+/** Asks the home screen to take the calendar's widget; null where it cannot be asked. */
+@Composable
+private fun addWidget(): (() -> Unit)? {
+    val context = LocalContext.current
+    val manager = remember(context) { AppWidgetManager.getInstance(context)?.takeIf { it.isRequestPinAppWidgetSupported } }
+        ?: return null
+    return { manager.requestPinAppWidget(ComponentName(context, AgendaWidgetReceiver::class.java), null, null) }
 }

@@ -106,6 +106,7 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.lifecycle.process)
     implementation(libs.work.runtime)
+    implementation(libs.glance.appwidget)
 
     debugImplementation(libs.compose.ui.test.manifest)
 

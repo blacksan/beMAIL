@@ -1,5 +1,6 @@
 package com.bemail.core.designsystem.theme
 
+import android.content.Context
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -19,6 +20,21 @@ import androidx.compose.ui.platform.LocalContext
 
 val LocalExtendedColors = staticCompositionLocalOf { BeMailBrand.extended }
 
+/** beMAIL's colours, or the wallpaper's where Android has them. Also for what is drawn outside the app. */
+fun appColours(context: Context, darkTheme: Boolean, wallpaper: Boolean): ColorScheme {
+    val dynamic = wallpaper && supportsDynamicTheming()
+    return when {
+        dynamic && darkTheme -> dynamicDarkColorScheme(context).let {
+            it.copy(background = it.surfaceContainerLowest, surface = it.surfaceContainerLowest, surfaceContainerLow = it.surfaceContainer)
+        }
+        dynamic -> dynamicLightColorScheme(context).let {
+            it.copy(background = it.surfaceContainer, surface = it.surfaceContainer, surfaceContainerLow = Color.White)
+        }
+        darkTheme -> BeMailBrand.dark
+        else -> BeMailBrand.light
+    }
+}
+
 /** Material 3 Expressive with the beMAIL brand; wallpaper colours are opt-in. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -29,16 +45,7 @@ fun AppTheme(
 ) {
     val context = LocalContext.current
     val dynamic = dynamicColor && supportsDynamicTheming()
-    val scheme: ColorScheme = when {
-        dynamic && darkTheme -> dynamicDarkColorScheme(context).let {
-            it.copy(background = it.surfaceContainerLowest, surface = it.surfaceContainerLowest, surfaceContainerLow = it.surfaceContainer)
-        }
-        dynamic -> dynamicLightColorScheme(context).let {
-            it.copy(background = it.surfaceContainer, surface = it.surfaceContainer, surfaceContainerLow = Color.White)
-        }
-        darkTheme -> BeMailBrand.dark
-        else -> BeMailBrand.light
-    }
+    val scheme = appColours(context, darkTheme, dynamicColor)
     val base = if (darkTheme) BeMailBrand.extendedDark else BeMailBrand.extended
     val extended = if (!dynamic) base else base.copy(
         bar = if (darkTheme) scheme.surfaceContainerHighest else Color.White,
