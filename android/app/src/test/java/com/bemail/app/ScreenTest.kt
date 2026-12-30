@@ -237,6 +237,17 @@ class ScreenTest {
     }
 
     @Test
+    fun theQuotedEmailOpensAndLinesAreNumbered() {
+        show(InboxKey, MessageKey("m1"), ComposeKey(ComposeMode.REPLY_ALL, "m1"))
+        compose.onNodeWithContentDescription("Numbered list").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Achieng Otieno, ", substring = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Can you confirm the headcount by Wednesday?", substring = true).assertIsDisplayed()
+        picture("compose_quote_open_dark")
+    }
+
+    @Test
     fun htmlMessage() {
         show(InboxKey, MessageKey("m6"), dark = false)
         picture("message_html_light")

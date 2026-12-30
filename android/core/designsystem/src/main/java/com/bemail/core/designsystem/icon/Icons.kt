@@ -49,6 +49,7 @@ object LineIcons {
     val Close by lazy { line("Close", "M6 6l12 12M18 6L6 18") }
     val Check by lazy { line("Check", "M5 12.5l4.5 4.5L19 7.5", 2.4f) }
     val Search by lazy { line("Search", "M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M16 16l4.5 4.5") }
+    val NumberedList by lazy { line("NumberedList", "M10 7h10M10 12h10M10 17h10M3.8 5.6L5.4 4.5v5.2M3.6 14.9c.4-1.7 3.1-1.5 3.1.2c0 1.3-3 2.4-3.1 4.1h3.2", 1.8f) }
     val BulletList by lazy { line("BulletList", "M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01") }
     val StarFilled by lazy {
         duotone("StarFilled", Layer("M12 2.5l3 6.2 6.7.9-4.9 4.7 1.2 6.7-6-3.3-6 3.3 1.2-6.7-4.9-4.7 6.7-.9z"))
