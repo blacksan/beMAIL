@@ -137,15 +137,15 @@ internal fun AgendaContent(agenda: Agenda) {
     }
 }
 
+private fun LocalDate.inWords(pattern: String): String = DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(this)
+
 @Composable
 private fun Header(agenda: Agenda, colours: Colours) {
     val context = LocalContext.current
-    val weekday = DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()).format(agenda.today)
-    val date = DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()).format(agenda.today)
     Row(GlanceModifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(GlanceModifier.defaultWeight()) {
-            Text(weekday, style = TextStyle(colours.text, 18.sp, FontWeight.Bold), maxLines = 1)
-            Text(date, style = TextStyle(colours.muted, 13.sp), maxLines = 1)
+            Text(agenda.today.inWords("EEEE"), style = TextStyle(colours.text, 18.sp, FontWeight.Bold), maxLines = 1)
+            Text(agenda.today.inWords("d MMMM"), style = TextStyle(colours.muted, 13.sp), maxLines = 1)
         }
         if (agenda.canAdd) {
             Box(
