@@ -38,7 +38,7 @@ Linux needs:
 
 On Linux one test adds an account, receives, replies and archives against a real server. It needs `dovecot-imapd` and `dovecot-pop3d` (2.3), and is skipped without them unless `BEMAIL_REQUIRE_DOVECOT=1`.
 
-The "Desktop" workflow builds, tests and packages all three systems. The packages are not signed, so macOS and Windows warn before opening them.
+The "Desktop" workflow builds, tests and packages all three systems. On Linux it also makes a Flatpak, on Windows a package for the Microsoft Store. [SIGNING.md](SIGNING.md) says how to have the apps signed; until then macOS and Windows warn before opening them.
 
 ## Release
 
