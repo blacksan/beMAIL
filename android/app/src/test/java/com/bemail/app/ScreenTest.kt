@@ -13,6 +13,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -210,6 +213,38 @@ class ScreenTest {
     fun message() {
         show(InboxKey, MessageKey("m1"))
         picture("message_dark")
+    }
+
+    @Test
+    fun theSenderShowsWhoElseGotIt() {
+        show(InboxKey, MessageKey("m1"))
+        val address = "leila.hassan@example.com"
+        compose.onNodeWithText(address).assertDoesNotExist()
+        compose.onNode(hasClickAction() and hasText("to you and 2 others", substring = true)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Cc").assertIsDisplayed()
+        compose.onNodeWithText(address).assertIsDisplayed()
+        picture("message_people_dark")
+    }
+
+    @Test
+    fun aReplyGoesToEveryone() {
+        show(InboxKey, MessageKey("m1"))
+        compose.onNodeWithText("Reply all").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Leila Hassan", substring = true).onFirst().assertExists()
+        picture("reply_all_dark")
+    }
+
+    @Test
+    fun theQuotedEmailOpensAndLinesAreNumbered() {
+        show(InboxKey, MessageKey("m1"), ComposeKey(ComposeMode.REPLY_ALL, "m1"))
+        compose.onNodeWithContentDescription("Numbered list").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Achieng Otieno, ", substring = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Can you confirm the headcount by Wednesday?", substring = true).assertIsDisplayed()
+        picture("compose_quote_open_dark")
     }
 
     @Test

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -141,8 +144,24 @@ fun ComposeScreen(
         )
     }
 
+    fun onEdit(edit: RichText.Edit) {
+        body = TextFieldValue(edit.text, TextRange(edit.start, edit.end))
+        viewModel.update { it.copy(body = edit.text, spans = edit.spans) }
+    }
+
+    fun list(numbered: Boolean) =
+        onEdit(RichText.toggleList(body.text, draft?.spans.orEmpty(), body.selection.min, body.selection.max, numbered))
+
     fun onBody(value: TextFieldValue) {
         val old = body.text
+        // One new line was typed, not text pasted or taken away.
+        if (value.selection.collapsed && value.text.count { it == '\n' } == old.count { it == '\n' } + 1) {
+            val spans = RichText.adjust(old, value.text, viewModel.state.value.draft?.spans.orEmpty())
+            RichText.continueList(value.text, spans, value.selection.start)?.let {
+                onEdit(it)
+                return
+            }
+        }
         body = value
         if (value.text != old) viewModel.update { it.copy(body = value.text, spans = RichText.adjust(old, value.text, it.spans)) }
     }
@@ -251,10 +270,12 @@ fun ComposeScreen(
                 ToolButton("Bold", { format(TextStyleKind.BOLD) }) { Letter("B", TextStyle(fontWeight = FontWeight.ExtraBold)) }
                 ToolButton("Italic", { format(TextStyleKind.ITALIC) }) { Letter("I", TextStyle(fontStyle = FontStyle.Italic)) }
                 ToolButton("Underline", { format(TextStyleKind.UNDERLINE) }) { Letter("U", TextStyle(textDecoration = TextDecoration.Underline)) }
-                ToolButton("Bulleted list", {
-                    val (text, cursor) = RichText.toggleBullet(body.text, body.selection.min)
-                    onBody(TextFieldValue(text, TextRange(cursor)))
-                }) { Icon(LineIcons.BulletList, null, tint = MaterialTheme.colorScheme.onSurface) }
+                ToolButton("Bulleted list", { list(numbered = false) }) {
+                    Icon(LineIcons.BulletList, null, tint = MaterialTheme.colorScheme.onSurface)
+                }
+                ToolButton("Numbered list", { list(numbered = true) }) {
+                    Icon(LineIcons.NumberedList, null, tint = MaterialTheme.colorScheme.onSurface)
+                }
                 ToolButton("Discard draft", { viewModel.discard(); onClose() }) {
                     Icon(BeIcons.Trash, null, tint = MaterialTheme.colorScheme.error)
                 }
@@ -265,11 +286,12 @@ fun ComposeScreen(
     }
 }
 
-/** 48 dp wide so that six fit at 360 dp. */
+/** 48 dp wide, or a little less where seven do not fit: at 360 dp. */
 @Composable
-private fun ToolButton(label: String, onClick: () -> Unit, container: Color = Color.Transparent, content: @Composable () -> Unit) {
+private fun RowScope.ToolButton(label: String, onClick: () -> Unit, container: Color = Color.Transparent, content: @Composable () -> Unit) {
     Box(
         Modifier
+            .weight(1f, fill = false)
             .size(48.dp)
             .clip(CircleShape)
             .background(container)
@@ -284,17 +306,38 @@ private fun Letter(letter: String, style: TextStyle) {
     Text(letter, style = MaterialTheme.typography.titleLarge.merge(style), color = MaterialTheme.colorScheme.onSurface)
 }
 
+/** The email being answered: two lines of it, or all of it once tapped. */
 @Composable
 private fun QuoteBlock(author: String, time: String, text: String) {
-    Column(Modifier.fillMaxWidth().background(AppTheme.extended.tonal, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-        Text("$author, $time", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
-        Text(
-            text.removePrefix("Hi,").trim().replace(Regex("\\s+"), " "),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+    var open by rememberSaveable { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppTheme.extended.tonal)
+            .clickable(onClickLabel = if (open) "Show less" else "Show the whole email", role = Role.Button) { open = !open }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (open) 8.dp else 0.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "$author, $time", Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface,
+            )
+            Icon(LineIcons.Down, null, Modifier.size(20.dp).rotate(if (open) 180f else 0f), tint = scheme.onSurfaceVariant)
+        }
+        if (open) {
+            SelectionContainer { Text(text.trim(), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface) }
+        } else {
+            Text(
+                text.removePrefix("Hi,").trim().replace(Regex("\\s+"), " "),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

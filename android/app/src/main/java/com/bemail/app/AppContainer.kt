@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Base64
 import androidx.navigation3.runtime.NavKey
 import com.bemail.app.update.Updater
+import com.bemail.app.widget.AgendaUpdates
 import com.bemail.core.data.CalendarRepository
 import com.bemail.core.data.MailRepository
 import com.bemail.core.datastore.DataStoreDraftRepository
@@ -65,6 +66,8 @@ class AppContainer(context: Context) {
     val calendar: CalendarRepository = EngineCalendarRepository(engine)
 
     val reminders by lazy { Reminders(app, calendar, clock) { ZoneId.systemDefault() } }
+
+    val agenda by lazy { AgendaUpdates(app, calendar, settings, clock) }
 
     val engineDrafts by lazy { EngineDraftRepository(engine, DataStoreDraftRepository(app)) }
 

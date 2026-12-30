@@ -24,6 +24,8 @@ const val EXTRA_MESSAGE_ID = "message"
 const val ACTION_OPEN_EVENT = "com.bemail.app.OPEN_EVENT"
 const val EXTRA_EVENT_ID = "event"
 const val EXTRA_OCCURRENCE = "occurrence"
+const val ACTION_OPEN_CALENDAR = "com.bemail.app.OPEN_CALENDAR"
+const val ACTION_NEW_EVENT = "com.bemail.app.NEW_EVENT"
 
 private const val CHANNEL_PREFIX = "account-"
 private const val PROBLEMS = "problems"

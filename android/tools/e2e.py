@@ -277,6 +277,9 @@ def run(servers):
 
     step("reply")
     open_message("Plain hello e2e")
+    tap("to you", pause=1)
+    expect("Sent", exact=True)
+    shot("people")
     tap("Reply", exact=True, pause=3)
     expect("Subject")
     fill("Message", "REPLYMARKER42")
@@ -563,6 +566,43 @@ def calendar(servers):
     tab("Inbox")
 
 
+def widget():
+    step("the calendar's widget goes on the home screen and shows what is coming")
+    tab("More")
+    scroll_to("Add to the home screen")
+    tap("Add to the home screen", exact=True, pause=4)
+    shot("widget_add")
+    tap("Add to home screen", exact=True, index=-1, pause=4)
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    shot("widget")
+    expect("Reminder e2e")
+
+    step("its + adds an event, and the widget shows it by itself")
+    tap("New event", exact=True, pause=3)
+    fill("Title", "WidgetE2E")
+    tap("Save", exact=True, pause=3)
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(5)
+    x, y = centre(expect("Reminder e2e")[0])
+    for _ in range(5):
+        if find("WidgetE2E"):
+            break
+        shell(f"input swipe {x} {y} {x} {y - 150} 400")
+        time.sleep(1)
+    shot("widget_updated")
+
+    step("an event on it opens in the app, and its date opens the calendar")
+    tap("WidgetE2E", pause=4)
+    expect("Edit", exact=True)
+    expect("WidgetE2E")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(2)
+    tap(shell("date +%A").strip(), exact=True, pause=4)
+    expect("Today", exact=True)
+    tab("Inbox")
+
+
 def update():
     step("the app finds, checks and installs its own update")
     server = servers_module.update_server(certs, pathlib.Path(apk).with_name("app-e2e-next.apk"))
@@ -623,6 +663,7 @@ def main():
             motion(servers)
             another_device(servers)
             calendar(servers)
+            widget()
             update()
             secrets_must_not_show()
             crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")

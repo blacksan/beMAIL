@@ -66,10 +66,19 @@ class BeMailApplication : Application() {
                         Notifier(this@BeMailApplication).channels(container.real.mail.observeAccounts().first())
                     }
                     // What was added, moved or removed may ring at another time now.
-                    is MailEvent.CalendarChanged -> scope.launch { container.reminders.sync() }
+                    is MailEvent.CalendarChanged -> {
+                        scope.launch { container.reminders.sync() }
+                        scope.launch { container.agenda.sync() }
+                    }
                     else -> Unit
                 }
             }
+        }
+
+        // Also the first time, which brings a widget that is out of date up to date.
+        scope.launch {
+            container.settings.settings.map { it.themeMode to it.wallpaperColors }.distinctUntilChanged()
+                .collect { container.agenda.sync() }
         }
 
         ContextCompat.registerReceiver(

@@ -20,6 +20,7 @@ rustlsPlatformVerifier = "0.2.0"
 work = "2.11.0"
 camera = "1.6.2"
 zxing = "3.5.4"
+glance = "1.2.0"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -56,6 +57,7 @@ work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work"
 camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
 camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 
 [plugins]

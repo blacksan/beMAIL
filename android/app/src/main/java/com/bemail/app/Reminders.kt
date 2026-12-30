@@ -102,7 +102,7 @@ class Reminders(
     }
 }
 
-/** The alarm, and whatever makes alarms need setting again: a restart, an update, a change of clock or zone. */
+/** The alarms of the reminders and the widget, and what makes them need setting again: a restart, an update, a change of clock or zone. */
 class CalendarWake : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val container = (context.applicationContext as BeMailApplication).container
@@ -111,6 +111,7 @@ class CalendarWake : BroadcastReceiver() {
         container.scope.launch {
             try {
                 container.reminders.sync()
+                container.agenda.sync()
             } finally {
                 pending.finish()
             }

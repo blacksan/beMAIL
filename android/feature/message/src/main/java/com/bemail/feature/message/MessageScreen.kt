@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -38,8 +40,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -64,6 +69,7 @@ import com.bemail.core.designsystem.icon.BeIcons
 import com.bemail.core.designsystem.icon.LineIcons
 import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.Attachment
+import com.bemail.core.model.MailMessage
 import com.bemail.core.ui.Avatar
 import com.bemail.core.ui.MessageRow
 import com.bemail.core.ui.fileSize
@@ -193,7 +199,12 @@ fun MessageScreen(
                     .navigationBarsPadding()
                     .padding(start = 12.dp, end = 12.dp, bottom = 18.dp),
             ) {
-                PillButton("Reply", { onReply(message.id) }, Modifier.weight(1f), BeIcons.Reply, height = 52.dp)
+                // Everyone, unless the sender is the only one: that choice is among the other actions.
+                PillButton(
+                    if (state.canReplyAll) "Reply all" else "Reply",
+                    { if (state.canReplyAll) onReplyAll(message.id) else onReply(message.id) },
+                    Modifier.weight(1f), BeIcons.Reply, height = 52.dp,
+                )
                 PillIconButton(BeIcons.Forward, "Forward", { onForward(message.id) })
                 PillIconButton(BeIcons.Folder, "More actions", { more = true })
                 PillIconButton(
@@ -226,7 +237,12 @@ fun MessageScreen(
                 }
                 val primary = MaterialTheme.colorScheme.primary
                 if (state.canReplyAll) {
-                    CardRow("Reply to all", "", onClick = { done(false) { onReplyAll(message.id) } }, leading = { TintedIcon(BeIcons.Reply, primary) })
+                    CardRow(
+                        "Reply to sender only",
+                        message.replyTo.ifEmpty { listOf(message.summary.from) }.joinToString { it.name.ifBlank { it.email } },
+                        onClick = { done(false) { onReply(message.id) } },
+                        leading = { TintedIcon(BeIcons.Reply, primary) },
+                    )
                 }
                 if (state.html != null && colours.dark) {
                     CardRow(
@@ -286,15 +302,37 @@ private fun Unavailable(state: MessageState, onRetry: () -> Unit) {
 private fun Header(state: MessageState, onStar: () -> Unit) {
     val message = state.message ?: return
     val scheme = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Avatar(message.summary.from, size = 48.dp)
-        Column(Modifier.weight(1f)) {
-            Text(message.summary.from.name, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            val email = message.summary.from.email
-            if (!email.equals(message.summary.from.name, ignoreCase = true)) {
-                SelectionContainer { Text(email, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+    var open by rememberSaveable(message.id) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val from = message.summary.from
+        Row(
+            Modifier
+                .weight(1f)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(onClickLabel = if (open) "Hide who it went to" else "Show who it went to", role = Role.Button) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Avatar(from, size = 48.dp)
+            Column(Modifier.weight(1f)) {
+                Text(from.name.ifBlank { from.email }, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                if (from.name.isNotBlank() && !from.email.equals(from.name, ignoreCase = true)) {
+                    Text(from.email, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${state.recipients} · ${state.time}",
+                        Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        LineIcons.Down, null,
+                        Modifier.padding(start = 2.dp).size(18.dp).rotate(if (open) 180f else 0f),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
             }
-            Text("${state.recipients} · ${state.time}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         val starred = message.summary.starred
         PillIconButton(
@@ -305,6 +343,54 @@ private fun Header(state: MessageState, onStar: () -> Unit) {
             tint = if (starred) scheme.secondary else scheme.onSurfaceVariant,
             size = 48.dp,
         )
+    }
+    if (open) Details(message, state.fullTime)
+}
+
+/** Everyone the message names, to be read and copied. */
+@Composable
+private fun Details(message: MailMessage, sent: String) {
+    val scheme = MaterialTheme.colorScheme
+    val from = listOf(message.summary.from)
+    val people = listOf(
+        "From" to from,
+        "To" to message.to,
+        "Cc" to message.cc,
+        "Reply to" to message.replyTo.filter { reply -> from.none { it.email.equals(reply.email, ignoreCase = true) } },
+    ).filter { it.second.isNotEmpty() }
+    SelectionContainer {
+        Column(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(scheme.surfaceContainerHigh).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            people.forEach { (label, all) ->
+                Detail(label) {
+                    all.forEach { person ->
+                        Column {
+                            val named = person.name.isNotBlank() && !person.name.equals(person.email, ignoreCase = true)
+                            if (named) Text(person.name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                            Text(
+                                person.email,
+                                style = if (named) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                                color = if (named) scheme.onSurfaceVariant else scheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+            Detail("Sent") { Text(sent, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface) }
+        }
+    }
+}
+
+@Composable
+private fun Detail(label: String, content: @Composable () -> Unit) {
+    Row {
+        Text(
+            label, Modifier.width(72.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }
 

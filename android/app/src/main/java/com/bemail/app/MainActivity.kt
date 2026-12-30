@@ -35,6 +35,7 @@ import com.bemail.core.designsystem.theme.AppTheme
 import com.bemail.core.model.MailFailure
 import com.bemail.core.model.Settings
 import com.bemail.core.model.ThemeMode
+import java.time.LocalDate
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -136,6 +137,14 @@ class MainActivity : ComponentActivity() {
         if (intent.action == ACTION_OPEN_EVENT) {
             val event = intent.getLongExtra(EXTRA_EVENT_ID, -1)
             if (event >= 0) container.requests.trySend(EventKey(event, intent.getLongExtra(EXTRA_OCCURRENCE, 0)))
+            return
+        }
+        if (intent.action == ACTION_OPEN_CALENDAR) {
+            container.requests.trySend(CalendarKey)
+            return
+        }
+        if (intent.action == ACTION_NEW_EVENT) {
+            container.requests.trySend(EditEventKey(day = LocalDate.now().toString()))
             return
         }
         val request = composeRequest(intent) ?: return

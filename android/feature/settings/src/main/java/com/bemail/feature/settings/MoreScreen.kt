@@ -78,6 +78,8 @@ fun MoreScreen(
     /** How the calendars are doing, such as "2 shown · up to date". */
     calendarSummary: String,
     onCalendars: () -> Unit,
+    /** Null where the home screen takes no widgets from apps. */
+    onAddWidget: (() -> Unit)?,
     /** The first section, which belongs to another feature. */
     accounts: @Composable () -> Unit,
 ) {
@@ -105,6 +107,15 @@ fun MoreScreen(
                         onClick = onCalendars,
                         leading = { TintedIcon(BeIcons.Calendar, scheme.primary) },
                     )
+                    if (onAddWidget != null) {
+                        RowDivider()
+                        CardRow(
+                            title = "Add to the home screen",
+                            subtitle = "A widget with your coming events",
+                            onClick = onAddWidget,
+                            leading = { TintedIcon(BeIcons.Add, scheme.primary) },
+                        )
+                    }
                 }
             }
             item(key = "appearance") {
