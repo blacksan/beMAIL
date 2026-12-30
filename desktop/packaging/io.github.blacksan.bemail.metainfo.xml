@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.blacksan.bemail</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>beMAIL</name>
+  <summary>Read and write email</summary>
+  <description>
+    <p>An email app for IMAP and POP3 accounts, with the calendar of Zimbra servers.</p>
+  </description>
+  <launchable type="desktop-id">io.github.blacksan.bemail.desktop</launchable>
+  <url type="homepage">https://github.com/blacksan/beMAIL</url>
+  <provides>
+    <binary>bemail</binary>
+  </provides>
+  <releases>
+    <release version="@VERSION@" date="@DATE@" />
+  </releases>
+  <content_rating type="oars-1.1" />
+</component>

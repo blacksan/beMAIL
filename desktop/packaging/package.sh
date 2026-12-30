@@ -44,11 +44,31 @@ Darwin)
     cp "$here/bemail.icns" "$app/Contents/Resources/bemail.icns"
     sed "s/@VERSION@/$version/" "$here/Info.plist" > "$app/Contents/Info.plist"
     plutil -lint "$app/Contents/Info.plist"
-    # No developer certificate: an ad-hoc signature only keeps the bundle consistent.
-    codesign --force --sign - "$app"
+    # Without a developer certificate the signature is ad hoc: it only keeps the bundle consistent.
+    # The hardened runtime is on either way, so that every build is tested under it.
+    identity=${MACOS_IDENTITY:--}
+    timestamp=--timestamp=none
+    [ "$identity" = - ] || timestamp=--timestamp
+    codesign --force --options runtime "$timestamp" --sign "$identity" "$app"
+    codesign --verify --strict --verbose=2 "$app"
     ln -s /Applications "$work/dmg/Applications"
-    hdiutil create -quiet -volname beMAIL -srcfolder "$work/dmg" -ov -format UDZO \
-        "$out/bemail-$version-macos-$(uname -m).dmg"
+    dmg="$out/bemail-$version-macos-$(uname -m).dmg"
+    hdiutil create -quiet -volname beMAIL -srcfolder "$work/dmg" -ov -format UDZO "$dmg"
+    if [ "$identity" != - ]; then
+        codesign --force --timestamp --sign "$identity" "$dmg"
+        # Apple looks the app over and hands out the ticket that Gatekeeper asks for.
+        xcrun notarytool submit "$dmg" --wait --timeout 40m --output-format json \
+            --key "$APPLE_API_KEY_FILE" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" | tee "$work/notary.json"
+        if [ "$(plutil -extract status raw -o - "$work/notary.json")" != Accepted ]; then
+            id=$(plutil -extract id raw -o - "$work/notary.json")
+            xcrun notarytool log "$id" \
+                --key "$APPLE_API_KEY_FILE" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" || true
+            echo "::error::Apple did not accept the app"
+            exit 1
+        fi
+        xcrun stapler staple "$dmg"
+        spctl --assess --type open --context context:primary-signature --verbose "$dmg"
+    fi
     ;;
 MINGW* | MSYS*)
     mkdir -p "$work/beMAIL"

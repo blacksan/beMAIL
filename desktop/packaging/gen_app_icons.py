@@ -26,3 +26,12 @@ def render(size):
 render(256).save(HERE / "bemail.png")
 render(256).save(HERE / "bemail.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
 render(1024).save(HERE / "bemail.icns")
+
+# For the Microsoft Store. "unplated" is what the task bar shows.
+store = HERE / "store"
+store.mkdir(exist_ok=True)
+for name, size in (("StoreLogo", 50), ("Square44x44Logo", 44), ("Square150x150Logo", 150)):
+    for scale in (100, 200):
+        render(size * scale // 100).save(store / f"{name}.scale-{scale}.png", optimize=True)
+for size in (16, 24, 32, 48, 256):
+    render(size).save(store / f"Square44x44Logo.targetsize-{size}_altform-unplated.png", optimize=True)
