@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use super::widgets::{Kind, MEDIUM, SEMIBOLD, button, card, disc, field, pill, rule, switch, tag};
-use crate::accountform::{Form, domain};
+use crate::accountform::{Form, refused};
 use crate::icons::{icon, mark};
 use crate::service::{self, Service};
 use crate::theme::Theme;
@@ -62,7 +62,9 @@ pub struct Accounts {
     fields: Fields,
     /// Bumped whenever the form changes hands, so late answers are dropped.
     generation: u64,
+    /// The address whose servers were last looked up.
     looked_up: String,
+    show_password: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -123,6 +125,7 @@ impl Accounts {
             fields,
             generation: 0,
             looked_up: String::new(),
+            show_password: false,
             _subscriptions: subscriptions,
         }
     }
@@ -165,7 +168,32 @@ impl Accounts {
         self.generation += 1;
         self.mode = Mode::Choose;
         self.status = Status::Idle;
+        self.clear_password(window, cx);
+        cx.notify();
+    }
+
+    fn clear_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_field(&self.fields.password.clone(), "", window, cx);
+        self.set_password_shown(false, window, cx);
+    }
+
+    #[cfg(test)]
+    pub fn focus_password(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.fields
+            .password
+            .update(cx, |field, cx| field.focus(window, cx));
+    }
+
+    #[cfg(test)]
+    pub fn typed_password(&self, cx: &Context<Self>) -> String {
+        self.fields.password.read(cx).value().to_string()
+    }
+
+    pub fn set_password_shown(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_password = show;
+        self.fields
+            .password
+            .update(cx, |field, cx| field.set_masked(!show, window, cx));
         cx.notify();
     }
 
@@ -264,7 +292,7 @@ impl Accounts {
                 let form = Form::new(kind, self.default_interval);
                 self.looked_up.clear();
                 self.fill(&form, window, cx);
-                self.set_field(&self.fields.password.clone(), "", window, cx);
+                self.clear_password(window, cx);
                 self.mode = Mode::Form(Box::new(form));
                 self.fields
                     .email
@@ -281,9 +309,9 @@ impl Accounts {
         let form = Form::edit(id, &account.settings);
         self.generation += 1;
         self.status = Status::Idle;
-        self.looked_up = domain(&form.email).to_string();
+        self.looked_up = form.email.clone();
         self.fill(&form, window, cx);
-        self.set_field(&self.fields.password.clone(), "", window, cx);
+        self.clear_password(window, cx);
         self.mode = Mode::Form(Box::new(form));
         cx.notify();
     }
@@ -294,13 +322,10 @@ impl Accounts {
             return;
         };
         let email = self.fields.email.read(cx).value().trim().to_string();
-        if form.editing.is_some()
-            || !crate::mail::valid_email(&email)
-            || domain(&email) == self.looked_up
-        {
+        if form.editing.is_some() || !crate::mail::valid_email(&email) || email == self.looked_up {
             return;
         }
-        self.looked_up = domain(&email).to_string();
+        self.looked_up = email.clone();
         let generation = self.generation;
         let service = self.service.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -360,6 +385,7 @@ impl Accounts {
         cx.notify();
         let generation = self.generation;
         let service = self.service.clone();
+        let tried = settings.clone();
         cx.spawn_in(window, async move |this, cx| {
             let result = service::network(service, cx, move |s| match editing {
                 Some(id) => s.update_account(id, settings, secret),
@@ -386,6 +412,9 @@ impl Accounts {
                         if editing.is_none() {
                             cx.emit(AccountsEvent::Done);
                         }
+                    }
+                    Err(Error::Refused { host, reason }) => {
+                        this.status = Status::Error(refused(&host, &reason, &tried));
                     }
                     Err(error) => this.status = Status::Error(error.to_string()),
                 }
@@ -833,7 +862,30 @@ impl Accounts {
                                 Input::new(&self.fields.password)
                                     .appearance(false)
                                     .aria_label("Password"),
-                            ),
+                            )
+                            .child({
+                                let (name, label) = if self.show_password {
+                                    ("line-eye-off", "Hide the password")
+                                } else {
+                                    ("line-eye", "Show the password")
+                                };
+                                div()
+                                    .id("show-password")
+                                    .role(Role::Button)
+                                    .aria_label(label)
+                                    .flex_none()
+                                    .size(px(36.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t.tonal))
+                                    .child(icon(name, 20., t.mut_))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.set_password_shown(!this.show_password, window, cx)
+                                    }))
+                            }),
                     ),
             )
             .when_some(form.found.clone(), |d, found| {

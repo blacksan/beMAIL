@@ -304,7 +304,10 @@ impl Client {
             _ if answer.code.first().is_some_and(|c| c.is("UNAVAILABLE")) => {
                 Err(self.conn.error("sign-in is unavailable for the moment"))
             }
-            _ => Err(Error::Auth),
+            _ => Err(Error::Refused {
+                host: self.conn.host.clone(),
+                reason: creds.redact(&answer.text),
+            }),
         }
     }
 

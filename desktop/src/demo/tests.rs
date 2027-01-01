@@ -53,7 +53,10 @@ fn gmail_is_honestly_unsupported_and_passwords_are_checked() {
     let mut settings = demo.discover("x@example.org").expect("ok").expect("found");
     assert_eq!(
         demo.test_account(&settings, &Secret::new("wrong".into())),
-        Err(Error::Auth)
+        Err(Error::Refused {
+            host: settings.incoming.host.clone(),
+            reason: "authentication failed".into(),
+        })
     );
     settings.kind = AccountKind::Gmail;
     assert_eq!(

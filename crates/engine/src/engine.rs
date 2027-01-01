@@ -502,6 +502,7 @@ impl Inner {
                 Ok(()) => signal.wait(IDLE_FOREVER),
                 Err(
                     e @ (Error::Auth
+                    | Error::Refused { .. }
                     | Error::Tls { .. }
                     | Error::Secrets(_)
                     | Error::Invalid { .. }),

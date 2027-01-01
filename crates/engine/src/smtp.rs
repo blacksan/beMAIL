@@ -156,7 +156,10 @@ fn open(
     match r.code {
         235 => Ok((conn, offered)),
         400..500 => Err(Refused::Retry(Error::Server(creds.redact(&r.text())))),
-        _ => Err(Refused::Failed(Error::Auth)),
+        _ => Err(Refused::Failed(Error::Refused {
+            host: server.host.clone(),
+            reason: creds.redact(&r.text()),
+        })),
     }
 }
 

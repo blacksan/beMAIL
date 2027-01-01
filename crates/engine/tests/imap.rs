@@ -44,10 +44,13 @@ fn sign_in_failure_and_certificate_rejection() {
     let settings = dovecot.settings(smtp.port);
 
     let wrong = Secret::new("not the password".into());
-    assert_eq!(
-        engine.add_account(settings.clone(), wrong),
-        Err(Error::Auth)
-    );
+    match engine.add_account(settings.clone(), wrong) {
+        Err(Error::Refused { host, reason }) => {
+            assert_eq!(host, settings.incoming.host);
+            assert!(!reason.is_empty() && !reason.contains("not the password"));
+        }
+        other => panic!("{other:?}"),
+    }
     assert!(engine.accounts().unwrap().is_empty());
 
     // STARTTLS works too.

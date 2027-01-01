@@ -717,3 +717,34 @@ fn closing_without_changes_asks_nothing(cx: &mut TestAppContext) {
         assert!(m.may_close(window, cx));
     });
 }
+
+#[gpui_kit::test]
+fn a_password_arrives_as_it_was_typed(cx: &mut TestAppContext) {
+    for layout in [Layout::Mac, Layout::Windows, Layout::Linux] {
+        let app = open(cx, Options::default(), layout);
+        app.wait(cx, "accounts", |m| m.accounts_loaded);
+        let accounts = app.update(cx, |m, window, cx| {
+            m.show_accounts(window, cx);
+            m.accounts_view.clone()
+        });
+        app.update(cx, |_, window, cx| {
+            accounts.update(cx, |a, cx| {
+                a.choose(bemail_engine::AccountKind::Imap, window, cx);
+                a.focus_password(window, cx);
+            });
+        });
+        // Every key that is a character, among them those that are shortcuts elsewhere.
+        let typed: String = (' '..='~').collect();
+        for c in typed.chars() {
+            cx.simulate_input(app.window, &c.to_string());
+        }
+        for shown in [true, false] {
+            app.update(cx, |_, window, cx| {
+                accounts.update(cx, |a, cx| {
+                    assert_eq!(a.typed_password(cx), typed);
+                    a.set_password_shown(shown, window, cx);
+                });
+            });
+        }
+    }
+}
