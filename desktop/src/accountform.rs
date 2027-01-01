@@ -11,7 +11,10 @@ pub struct Form {
     pub name: String,
     pub display_name: String,
     pub email: String,
+    /// Empty if it is the address, so that it follows when the address is corrected.
     pub username: String,
+    /// What discovery last wrote there.
+    username_filled: String,
     pub incoming: ServerFields,
     pub outgoing: ServerFields,
     pub leave_on_server: bool,
@@ -101,6 +104,7 @@ impl Form {
             display_name: String::new(),
             email: String::new(),
             username: String::new(),
+            username_filled: String::new(),
             incoming: ServerFields::empty(incoming_port(kind, Security::Tls)),
             outgoing: ServerFields::empty(465),
             leave_on_server: true,
@@ -122,7 +126,8 @@ impl Form {
             name: settings.name.clone(),
             display_name: settings.display_name.clone(),
             email: settings.email.clone(),
-            username: settings.username.clone(),
+            username: unless_address(&settings.username, &settings.email),
+            username_filled: String::new(),
             incoming: ServerFields::of(&settings.incoming),
             outgoing: ServerFields::of(&settings.outgoing),
             leave_on_server: pop3.leave_on_server,
@@ -198,8 +203,9 @@ impl Form {
             any = true;
         }
         any |= fill(&mut self.outgoing, &found.outgoing);
-        if self.username.trim().is_empty() {
-            self.username = found.username.clone();
+        if self.username.trim().is_empty() || self.username == self.username_filled {
+            self.username = unless_address(&found.username, &found.email);
+            self.username_filled = self.username.clone();
         }
         self.found = any.then(|| domain(&self.email).to_string());
     }
@@ -248,6 +254,37 @@ impl Form {
     }
 }
 
+fn unless_address(username: &str, email: &str) -> String {
+    if username == email {
+        String::new()
+    } else {
+        username.into()
+    }
+}
+
+/// What to say when a server refuses the sign-in: which one, as whom, and what often helps.
+pub fn refused(host: &str, settings: &AccountSettings) -> String {
+    let host_lower = host.to_lowercase();
+    let is = |names: &[&str]| {
+        names
+            .iter()
+            .any(|n| host_lower == *n || host_lower.ends_with(&format!(".{n}")))
+    };
+    let advice = if is(&["gmail.com", "googlemail.com"]) {
+        "Gmail wants an app password here, not your usual one. Make one at myaccount.google.com/apppasswords"
+    } else if is(&["yahoo.com", "mail.me.com", "aol.com"]) {
+        "This provider wants an app password here, not your usual one. Make one in your account's security settings"
+    } else if is(&["office365.com", "outlook.com"]) {
+        "Microsoft only accepts its own browser sign-in, which beMAIL cannot do yet"
+    } else {
+        "Check the password with the eye beside it, and the user name under Servers"
+    };
+    format!(
+        "{host} did not accept the password for {}. {advice}.",
+        settings.username
+    )
+}
+
 pub fn domain(email: &str) -> &str {
     email.rsplit_once('@').map_or(email, |(_, domain)| domain)
 }
@@ -273,6 +310,37 @@ mod tests {
         assert_eq!(form.incoming.host, "imap.example.org");
         assert_eq!(form.outgoing.host, "mine.example.org");
         assert_eq!(form.found.as_deref(), Some("example.org"));
+    }
+
+    #[test]
+    fn a_corrected_address_is_the_user_name_too() {
+        let mut form = Form::new(AccountKind::Imap, 10);
+        form.email = "a@example.org".into();
+        form.discovered(&found());
+        assert_eq!(form.username, "");
+        form.email = "ab@example.org".into();
+        assert_eq!(form.settings().expect("valid").username, "ab@example.org");
+
+        // A server that wants only the first part.
+        let mut short = found();
+        short.username = "a".into();
+        form.discovered(&short);
+        assert_eq!(form.username, "a");
+        short.username = "ab".into();
+        form.discovered(&short);
+        assert_eq!(form.username, "ab");
+        form.username = "mine".into();
+        form.discovered(&short);
+        assert_eq!(form.username, "mine");
+        assert_eq!(Form::edit(1, &found()).username, "");
+    }
+
+    #[test]
+    fn a_refusal_names_the_server_and_helps() {
+        let text = refused("mail.example.org", &found());
+        assert!(text.contains("mail.example.org did not accept the password for a@example.org"));
+        assert!(refused("imap.gmail.com", &found()).contains("app password"));
+        assert!(!refused("imap.notgmail.com", &found()).contains("app password"));
     }
 
     #[test]

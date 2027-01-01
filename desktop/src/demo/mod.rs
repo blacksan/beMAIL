@@ -358,7 +358,9 @@ impl DemoService {
                 field: "the password",
                 reason: "it is empty".into(),
             }),
-            Some("wrong") => Err(Error::Auth),
+            Some("wrong") => Err(Error::Refused {
+                host: settings.incoming.host.clone(),
+            }),
             _ => Ok(()),
         }
     }

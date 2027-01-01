@@ -190,7 +190,7 @@ impl From<Error> for MailError {
     fn from(error: Error) -> Self {
         let text = error.to_string();
         match error {
-            Error::Auth => Self::Auth { text },
+            Error::Auth | Error::Refused { .. } => Self::Auth { text },
             Error::Connect { .. } => Self::Connect { text },
             Error::Tls { .. } => Self::Tls { text },
             Error::Server(_) => Self::Server { text },
@@ -234,7 +234,7 @@ impl From<SyncState> for AccountState {
             SyncState::Offline { since } => Self::Offline { since },
             SyncState::Failed(error) => Self::Failed {
                 problem: match error {
-                    Error::Auth => Problem::Password,
+                    Error::Auth | Error::Refused { .. } => Problem::Password,
                     Error::Tls { .. } => Problem::Certificate,
                     _ => Problem::Other,
                 },

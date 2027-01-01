@@ -46,7 +46,9 @@ fn sign_in_failure_and_certificate_rejection() {
     let wrong = Secret::new("not the password".into());
     assert_eq!(
         engine.add_account(settings.clone(), wrong),
-        Err(Error::Auth)
+        Err(Error::Refused {
+            host: settings.incoming.host.clone()
+        })
     );
     assert!(engine.accounts().unwrap().is_empty());
 

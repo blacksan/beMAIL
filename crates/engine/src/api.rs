@@ -23,6 +23,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("The server did not accept this address and password")]
     Auth,
+    /// The same while adding or changing an account, where it matters which server it was.
+    #[error("{host} did not accept this address and password")]
+    Refused { host: String },
     #[error("Could not reach {host}: {reason}")]
     Connect { host: String, reason: String },
     #[error("The secure connection to {host} failed: {reason}")]

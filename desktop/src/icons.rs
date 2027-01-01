@@ -59,6 +59,8 @@ assets!(
     "line-down",
     "line-x",
     "line-check",
+    "line-eye",
+    "line-eye-off",
     "line-list",
     "line-more",
     "mark",
