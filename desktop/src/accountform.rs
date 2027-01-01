@@ -263,7 +263,7 @@ fn unless_address(username: &str, email: &str) -> String {
 }
 
 /// What to say when a server refuses the sign-in: which one, as whom, and what often helps.
-pub fn refused(host: &str, settings: &AccountSettings) -> String {
+pub fn refused(host: &str, reason: &str, settings: &AccountSettings) -> String {
     let host_lower = host.to_lowercase();
     let is = |names: &[&str]| {
         names
@@ -279,8 +279,13 @@ pub fn refused(host: &str, settings: &AccountSettings) -> String {
     } else {
         "Check the password with the eye beside it, and the user name under Servers"
     };
+    // The server's own words tell a wrong password from a locked account.
+    let reason = match reason.trim().trim_end_matches('.') {
+        "" => String::new(),
+        said => format!(" It said: \u{201c}{said}\u{201d}."),
+    };
     format!(
-        "{host} did not accept the password for {}. {advice}.",
+        "{host} did not accept the password for {}.{reason} {advice}.",
         settings.username
     )
 }
@@ -337,10 +342,11 @@ mod tests {
 
     #[test]
     fn a_refusal_names_the_server_and_helps() {
-        let text = refused("mail.example.org", &found());
-        assert!(text.contains("mail.example.org did not accept the password for a@example.org"));
-        assert!(refused("imap.gmail.com", &found()).contains("app password"));
-        assert!(!refused("imap.notgmail.com", &found()).contains("app password"));
+        let text = refused("mail.example.org", "LOGIN failed.", &found());
+        assert!(text.contains("mail.example.org did not accept the password for a@example.org."));
+        assert!(text.contains("It said: \u{201c}LOGIN failed\u{201d}. "));
+        assert!(refused("imap.gmail.com", "", &found()).contains("app password"));
+        assert!(!refused("imap.notgmail.com", "", &found()).contains("app password"));
     }
 
     #[test]

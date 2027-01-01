@@ -360,6 +360,7 @@ impl DemoService {
             }),
             Some("wrong") => Err(Error::Refused {
                 host: settings.incoming.host.clone(),
+                reason: "authentication failed".into(),
             }),
             _ => Ok(()),
         }

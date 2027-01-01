@@ -502,6 +502,7 @@ impl Inner {
                 Ok(()) => signal.wait(IDLE_FOREVER),
                 Err(
                     e @ (Error::Auth
+                    | Error::Refused { .. }
                     | Error::Tls { .. }
                     | Error::Secrets(_)
                     | Error::Invalid { .. }),
@@ -831,13 +832,6 @@ impl Engine {
         let inner = &self.inner;
         let creds = Credentials::password(&settings.username, secret)?;
         let cancel = inner.stop.clone();
-        let refused = |server: &Server| {
-            let host = server.host.clone();
-            move |e| match e {
-                Error::Auth => Error::Refused { host },
-                e => e,
-            }
-        };
         step(AddStep::Incoming);
         net::persist(&inner.stop, || {
             if settings.kind == AccountKind::Pop3 {
@@ -851,13 +845,11 @@ impl Engine {
                 inner.store.dir.join("tmp"),
             )
             .map(|mut client| client.logout())
-        })
-        .map_err(refused(&settings.incoming))?;
+        })?;
         step(AddStep::Outgoing);
         net::persist(&inner.stop, || {
             smtp::check(&inner.network, &settings.outgoing, cancel.clone(), &creds)
         })
-        .map_err(refused(&settings.outgoing))
     }
 
     fn changed(&self, accounts: Vec<AccountId>) {

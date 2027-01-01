@@ -99,7 +99,10 @@ impl Session {
         {
             Err(Error::Server(creds.redact(&answer.1)))
         } else {
-            Err(Error::Auth)
+            Err(Error::Refused {
+                host: server.host.clone(),
+                reason: creds.redact(&answer.1),
+            })
         }
     }
 

@@ -413,8 +413,8 @@ impl Accounts {
                             cx.emit(AccountsEvent::Done);
                         }
                     }
-                    Err(Error::Refused { host }) => {
-                        this.status = Status::Error(refused(&host, &tried));
+                    Err(Error::Refused { host, reason }) => {
+                        this.status = Status::Error(refused(&host, &reason, &tried));
                     }
                     Err(error) => this.status = Status::Error(error.to_string()),
                 }
